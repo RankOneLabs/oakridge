@@ -68,6 +68,21 @@ describe("the artifact pane", () => {
 
   it("renders the full review experience inside the pane", async () => {
     const detail = await openArtifactPane();
+    const pane = screen.getByTestId("or-run-pane-primary");
+    const header = within(detail).getByTestId("or-artifact-header");
+    const row = within(header).getByTestId("or-artifact-header-row");
+    const sidebarArtifactId = screen.getByTestId("or-sidebar-artifact").dataset.artifactId;
+    const subtitle = sidebarArtifactId?.slice(0, 8) ?? "";
+
+    expect(row.closest(".or-run-workspace__pane-body")?.parentElement).toBe(pane);
+    expect(subtitle).toHaveLength(8);
+    for (const text of ["Artifact", subtitle]) {
+      const copies = within(pane).getAllByText(text);
+      expect(copies).toHaveLength(1);
+      expect(copies[0].closest(".or-run-workspace__pane-header")?.parentElement).toBe(pane);
+      expect(within(header).queryByText(text)).toBeNull();
+    }
+    expect(within(header).getByTestId("or-artifact-details").hasAttribute("open")).toBe(false);
 
     // Descriptor-driven viewer, review items, threads and the gate decision —
     // the whole ArtifactReview organism, not a pane-local reimplementation.
