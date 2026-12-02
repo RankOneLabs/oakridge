@@ -13,7 +13,9 @@ import { ArtifactSectionTabs } from "./ArtifactSectionTabs";
 import { CurrentParseFailure, OriginalInput, selectOriginalSpec, SourceReferences } from "./CurrentArtifactParts";
 
 type GradeSlots = Pick<ViewerProps, "source" | "onOpenItem" | "itemGrading">;
-type OpenFinding = (event: MouseEvent<HTMLAnchorElement>, reference: FindingReference) => void;
+type OpenFinding = (event: MouseEvent<HTMLAnchorElement>, anchorId: string) => void;
+
+const selectFindingAnchorId = (itemPath: string): string => `finding-${itemPath}`;
 
 function AnalysisCounts({ analysis }: { analysis: CurrentAnalysis }) {
   const counts = selectAnalysisCounts(analysis);
@@ -31,7 +33,7 @@ function AnalysisCounts({ analysis }: { analysis: CurrentAnalysis }) {
 
 function FindingCard({ finding, itemPath, grading }: { finding: CurrentFinding; itemPath: string; grading: GradeSlots }) {
   const resolution = finding.resolution;
-  return <section id={`finding-${finding.id}`} className="ml-3 space-y-2 border-l border-[var(--border-muted)] pl-3" data-testid="or-analysis-finding">
+  return <section id={selectFindingAnchorId(itemPath)} className="ml-3 space-y-2 border-l border-[var(--border-muted)] pl-3" data-testid="or-analysis-finding">
     <div className="flex flex-wrap items-center gap-2">
       <code className="or-code">{finding.id}</code>
       <Chip tone={selectStatusTone(finding.severity)}>{finding.severity}</Chip>
@@ -58,7 +60,8 @@ function ChosenOption({ chosen }: { chosen: string | null }) {
 }
 
 function FindingLink({ reference, onOpenFinding, children }: { reference: FindingReference; onOpenFinding: OpenFinding; children: string }) {
-  return <a className="mr-2 underline" href={`#finding-${reference.finding.id}`} onClick={(event) => onOpenFinding(event, reference)}>{children}</a>;
+  const anchorId = selectFindingAnchorId(reference.path);
+  return <a className="mr-2 underline" href={`#${anchorId}`} onClick={(event) => onOpenFinding(event, anchorId)}>{children}</a>;
 }
 
 function RequirementsPanel({ analysis, grading, onOpenOriginalInput }: { analysis: CurrentAnalysis; grading: GradeSlots; onOpenOriginalInput: () => void }) {
@@ -75,8 +78,33 @@ function RequirementsPanel({ analysis, grading, onOpenOriginalInput }: { analysi
 function HotspotsPanel({ analysis, onOpenFinding }: { analysis: CurrentAnalysis; onOpenFinding: OpenFinding }) {
   const hotspots = selectCodeHotspots(analysis);
   if (hotspots.length === 0) return <p className="text-sm text-[var(--text-muted)]">No code hotspots.</p>;
-  return <ul className="space-y-1">{hotspots.map((hotspot) => <li key={hotspot.path}><code>{hotspot.path}</code>: {hotspot.references.map((reference) =>
-    <FindingLink key={reference.finding.id} reference={reference} onOpenFinding={onOpenFinding}>{`${reference.requirement_id}/${reference.finding.id}`}</FindingLink>)}</li>)}</ul>;
+  return <>
+    <p data-testid="or-hotspots-caption" className="text-sm text-[var(--text-muted)]">Score = 5 × blocking + 2 × warning. A triage heuristic for where to look first, not a verdict.</p>
+    <ul className="space-y-3">
+      {hotspots.map((hotspot) => (
+        <li key={hotspot.path} data-testid="or-hotspot" data-path={hotspot.path} className="space-y-1 rounded border border-[var(--border-muted)] p-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <code className="or-code min-w-0 break-all" title={hotspot.path}>{hotspot.path}</code>
+            <Chip tone={selectStatusTone("blocking")} testId="or-hotspot-blocking">{hotspot.blocking_count} blocking</Chip>
+            <Chip tone={selectStatusTone("warning")} testId="or-hotspot-warning">{hotspot.warning_count} warning</Chip>
+            <Chip tone="neutral" testId="or-hotspot-requirements">{hotspot.requirement_count} {hotspot.requirement_count === 1 ? "requirement" : "requirements"}</Chip>
+            <span data-testid="or-hotspot-score" className="text-xs text-[var(--text-muted)]">Triage heuristic score {hotspot.score}</span>
+          </div>
+          {hotspot.requirements.map((group) => (
+            <div key={group.requirement_id} data-testid="or-hotspot-requirement" data-requirement-id={group.requirement_id} className="ml-3 flex flex-wrap items-center gap-1.5">
+              <code className="or-code">{group.requirement_id}</code>
+              {group.references.map((reference) => (
+                <span key={`${group.requirement_id}/${reference.finding.id}`} className="inline-flex items-center gap-1">
+                  <FindingLink reference={reference} onOpenFinding={onOpenFinding}>{reference.finding.id}</FindingLink>
+                  <Chip tone={selectStatusTone(reference.finding.severity)}>{reference.finding.severity}</Chip>
+                </span>
+              ))}
+            </div>
+          ))}
+        </li>
+      ))}
+    </ul>
+  </>;
 }
 
 function DecisionsPanel({ analysis, onOpenFinding }: { analysis: CurrentAnalysis; onOpenFinding: OpenFinding }) {
@@ -103,7 +131,7 @@ export function CurrentSpecAnalysisViewer(props: ViewerProps) {
       {props.itemGrading?.renderShowAll(selectFindingSelections(props.source, selectAnalysisItemPaths(analysis)))}
     </header>
     <ArtifactSectionTabs<AnalysisSection> label="Analysis sections" sections={selectAnalysisSections(analysis)} initial="requirements">{(section) => {
-      const onOpenFinding: OpenFinding = (event, reference) => { event.preventDefault(); section.openAnchor("requirements", `finding-${reference.finding.id}`); };
+      const onOpenFinding: OpenFinding = (event, anchorId) => { event.preventDefault(); section.openAnchor("requirements", anchorId); };
       return {
         requirements: <RequirementsPanel analysis={analysis} grading={props} onOpenOriginalInput={() => section.openAnchor("original_input", "original-input")} />,
         hotspots: <HotspotsPanel analysis={analysis} onOpenFinding={onOpenFinding} />,

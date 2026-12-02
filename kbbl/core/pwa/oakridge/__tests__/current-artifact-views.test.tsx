@@ -1,5 +1,5 @@
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import analysis from "../__fixtures__/current-analysis.json";
 import spec from "../__fixtures__/current-spec.json";
 import plan from "../__fixtures__/current-plan.json";
@@ -47,6 +47,65 @@ test("a hotspot link returns to the requirements and brings its finding into vie
   fireEvent.click(link);
   delete (Element.prototype as Partial<Element>).scrollIntoView;
   expect([screen.getByRole("tab", { selected: true }).textContent?.startsWith("Requirements"), scrolled]).toEqual([true, [link.getAttribute("href")?.slice(1)]]);
+});
+test("a hotspot link with a repeated finding ID scrolls to its own requirement's finding", () => {
+  const modified = structuredClone(context.analysis);
+  const [blocking] = modified.requirements[0].findings;
+  const [warning] = modified.requirements[1].findings;
+  warning.id = blocking.id;
+
+  render(<CurrentSpecAnalysisViewer body={modified} source={source} />);
+  const warningCard = screen.getByText(warning.observation).closest("[data-testid='or-analysis-finding']");
+  if (!warningCard) throw new Error("Missing warning finding card");
+  const scrollIntoView = vi.fn();
+  warningCard.scrollIntoView = scrollIntoView;
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Code hotspots/ }));
+  const [, warningGroup] = screen.getAllByTestId("or-hotspot-requirement");
+  fireEvent.click(within(warningGroup).getByRole("link", { name: warning.id }));
+
+  expect(scrollIntoView).toHaveBeenCalledOnce();
+});
+test("hotspot rows show counts, requirement groups and a triage label without expansion", () => {
+  const modified = structuredClone(context.analysis);
+  const sharedPath = "src/very/long/path/to/the/shared/implementation/shared.ts";
+  const [blocking, other] = modified.requirements[0].findings;
+  const [warning] = modified.requirements[1].findings;
+  warning.id = blocking.id;
+  for (const [finding, path] of [[blocking, sharedPath], [warning, sharedPath], [other, "other.ts"]] as const) {
+    finding.expected_change_locations = [{ path }];
+    finding.evidence = [{ kind: "file", ref: path, detail: "Existing implementation" }];
+  }
+  modified.requirements[1].findings = [warning];
+  modified.requirements[2].findings = [];
+
+  const consoleError = vi.spyOn(console, "error");
+  try {
+    render(<CurrentSpecAnalysisViewer body={modified} source={source} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Code hotspots/ }));
+
+    const [sharedRow, otherRow] = screen.getAllByTestId("or-hotspot");
+    const shared = within(sharedRow);
+    expect(sharedRow.getAttribute("data-path")).toBe(sharedPath);
+    expect(shared.getByTestId("or-hotspot-blocking").textContent).toBe("1 blocking");
+    expect(shared.getByTestId("or-hotspot-warning").textContent).toBe("1 warning");
+    expect(shared.getByTestId("or-hotspot-requirements").textContent).toBe("2 requirements");
+    expect(shared.getByTestId("or-hotspot-score").textContent).toBe("Triage heuristic score 7");
+    expect(within(otherRow).getByTestId("or-hotspot-requirements").textContent).toBe("1 requirement");
+    expect(shared.getAllByTestId("or-hotspot-requirement").map((group) => [
+      group.getAttribute("data-requirement-id"),
+      within(group).getByRole("link", { name: "F1" }).getAttribute("href"),
+    ])).toEqual([["R1", "#finding-/requirements/0/findings/0"], ["R2", "#finding-/requirements/1/findings/0"]]);
+    expect(screen.getByTestId("or-hotspots-caption").textContent).toContain("triage heuristic");
+
+    const path = shared.getByText(sharedPath, { selector: "code" });
+    expect(path.getAttribute("title")).toBe(sharedPath);
+    expect(path.classList.contains("break-all")).toBe(true);
+    expect(path.closest("a")).toBeNull();
+    expect(consoleError.mock.calls.map(([message]) => String(message)).filter((message) => /same key|unique.*key/i.test(message))).toEqual([]);
+  } finally {
+    consoleError.mockRestore();
+  }
 });
 test("canonical specification renders the objective, acceptance and labelled transformation links", () => {
   render(<CurrentSpecViewer body={spec} source={source} context={context} />);

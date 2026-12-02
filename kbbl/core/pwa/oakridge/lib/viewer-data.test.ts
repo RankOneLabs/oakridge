@@ -4,8 +4,8 @@ import specBody from "../__fixtures__/current-spec.json";
 import planBody from "../__fixtures__/current-plan.json";
 import briefBody from "../__fixtures__/current-brief.json";
 import unitBody from "../__fixtures__/resolved-assignment-unit.json";
-import { parseCanonicalSpec, parseCurrentAnalysis, parseCurrentPlan, parseCurrentBrief } from "./viewer-data";
-import { requirementStatus, selectRequirementsByStatus, selectAnalysisCounts, selectCodeHotspots, selectOperatorDecisions, selectRequirementFindings } from "./current-analysis";
+import { parseCanonicalSpec, parseCurrentAnalysis, parseCurrentPlan, parseCurrentBrief, type CurrentAnalysis } from "./viewer-data";
+import { requirementStatus, selectRequirementsByStatus, selectAnalysisCounts, selectAnalysisSections, selectCodeHotspots, selectOperatorDecisions, selectRequirementFindings } from "./current-analysis";
 import { selectParallelWaves } from "./plan-graph";
 import { selectAllocations, selectCurrentBuildItems } from "./current-brief";
 import { selectReceivedContext } from "./received-context";
@@ -33,8 +33,103 @@ test("info does not diminish a blocking finding", () => {
 test("two blocking findings are distinct from one blocked requirement", () => {
   expect(selectAnalysisCounts(currentAnalysis)).toMatchObject({ requirements: [{ status: "blocked", count: 1 }, { status: "warning", count: 1 }, { status: "implementable", count: 1 }, { status: "not_analyzed", count: 1 }], findings: [{ severity: "blocking", count: 2 }, { severity: "warning", count: 1 }, { severity: "info", count: 2 }] });
 });
-test("hotspots merge evidence and change locations once per finding across requirements", () => {
-  expect(selectCodeHotspots(currentAnalysis).map((hotspot) => ({ path: hotspot.path, ids: hotspot.references.map((ref) => `${ref.requirement_id}/${ref.finding.id}`) }))).toEqual([{ path: "src/shared.ts", ids: ["R1/F1", "R1/F2", "R2/F3", "R2/F4", "R3/F5"] }]);
+function analysisWithFindingPaths(pathsByFinding: Partial<Record<string, readonly string[]>>): CurrentAnalysis {
+  const modified = structuredClone(currentAnalysis);
+  for (const requirement of modified.requirements) {
+    for (const finding of requirement.findings) {
+      const paths = pathsByFinding[finding.id] ?? [];
+      finding.expected_change_locations = paths.map((path) => ({ path }));
+      finding.evidence = paths.map((ref) => ({ kind: "file", ref, detail: "Existing implementation" }));
+    }
+  }
+  return modified;
+}
+
+test("hotspots score and group the shared fixture file across requirements", () => {
+  expect(selectCodeHotspots(currentAnalysis)).toMatchObject([{
+    path: "src/shared.ts",
+    score: 12,
+    blocking_count: 2,
+    warning_count: 1,
+    info_count: 2,
+    finding_count: 5,
+    requirement_count: 3,
+    requirements: [
+      { requirement_id: "R1", references: [{ finding: { id: "F1" } }, { finding: { id: "F2" } }] },
+      { requirement_id: "R2", references: [{ finding: { id: "F3" } }, { finding: { id: "F4" } }] },
+      { requirement_id: "R3", references: [{ finding: { id: "F5" } }] },
+    ],
+  }]);
+});
+
+test("scores 5 per blocking, 2 per warning and 0 per info", () => {
+  const modified = analysisWithFindingPaths({
+    F1: ["blocking.ts"], F2: ["blocking.ts"], F3: ["warning.ts"], F4: ["info.ts"], F5: ["info.ts"],
+  });
+  expect(selectCodeHotspots(modified).map(({ path, score }) => [path, score])).toEqual([
+    ["blocking.ts", 10], ["warning.ts", 2], ["info.ts", 0],
+  ]);
+});
+
+test("counts a finding once per file when both sources name it", () => {
+  const modified = analysisWithFindingPaths({ F1: ["shared.ts", "shared.ts"] });
+  const requirement = modified.requirements[0];
+  const finding = requirement.findings[0];
+  finding.evidence.push({ kind: "file", ref: "evidence.ts", detail: "Existing implementation" });
+  finding.expected_change_locations.push({ path: "location.ts" });
+  finding.evidence.push({ kind: "test", ref: "test.ts", detail: "Test output" });
+  requirement.findings.push(structuredClone(finding));
+  expect(selectCodeHotspots(modified)).toMatchObject([
+    { path: "evidence.ts", score: 5, finding_count: 1 },
+    { path: "location.ts", score: 5, finding_count: 1 },
+    { path: "shared.ts", score: 5, finding_count: 1 },
+  ]);
+});
+
+test("orders by score, then finding count, then path", () => {
+  const modified = analysisWithFindingPaths({
+    F1: ["b.ts"],
+    F2: ["a.ts", "c.ts", "d.ts"],
+    F3: ["a.ts", "c.ts"],
+    F4: ["c.ts", "z.ts", "x.ts", "Y.ts"],
+    F5: ["z.ts"],
+  });
+  modified.requirements[0].findings[1].severity = "warning";
+  const info = structuredClone(modified.requirements[2].findings[0]);
+  info.id = "F6";
+  modified.requirements[2].findings.push(info);
+  expect(selectCodeHotspots(modified).map(({ path }) => path)).toEqual([
+    "b.ts", "c.ts", "a.ts", "d.ts", "z.ts", "Y.ts", "x.ts",
+  ]);
+});
+
+test("a warning-only file outranks an info-only file", () => {
+  const modified = analysisWithFindingPaths({ F2: ["info.ts"], F3: ["warning.ts"], F4: ["info.ts"], F5: ["info.ts"] });
+  modified.requirements[0].findings[1].severity = "info";
+  expect(selectCodeHotspots(modified)).toMatchObject([
+    { path: "warning.ts", score: 2, finding_count: 1 },
+    { path: "info.ts", score: 0, finding_count: 3 },
+  ]);
+});
+
+test("scenario (i): a file hit by findings of two requirements is one hotspot with two requirement groups", () => {
+  const modified = analysisWithFindingPaths({ F1: ["shared.ts"], F3: ["shared.ts"] });
+  modified.requirements[1].findings[0].id = "F1";
+  expect(selectCodeHotspots(modified)).toMatchObject([{
+    path: "shared.ts",
+    score: 7,
+    finding_count: 2,
+    requirement_count: 2,
+    requirements: [
+      { requirement_id: "R1", references: [{ finding: { id: "F1", severity: "blocking" } }] },
+      { requirement_id: "R2", references: [{ finding: { id: "F1", severity: "warning" } }] },
+    ],
+  }]);
+});
+
+test("the Code hotspots tab count equals the number of files", () => {
+  const modified = analysisWithFindingPaths({ F1: ["a.ts", "b.ts"], F3: ["b.ts", "c.ts"] });
+  expect(selectAnalysisSections(modified).find((section) => section.value === "hotspots")?.count).toBe(selectCodeHotspots(modified).length);
 });
 test("operator choices preserve undecided and explicit chosen values", () => {
   const undecided = selectOperatorDecisions(currentAnalysis)[0];
