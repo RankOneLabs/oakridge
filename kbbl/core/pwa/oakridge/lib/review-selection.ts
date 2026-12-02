@@ -20,6 +20,25 @@ export function selectArtifactRevision({ revisions, pinned_revision_id, selected
   return revision === undefined ? null : { index, revision };
 }
 
+const MIN_TABBED_REVISIONS = 2;
+const MAX_TABBED_REVISIONS = 4;
+
+export type RevisionNavigationKind = "none" | "tabs" | "dropdown";
+
+export function selectRevisionNavigationKind(revision_count: number): RevisionNavigationKind {
+  if (revision_count < MIN_TABBED_REVISIONS) return "none";
+  return revision_count <= MAX_TABBED_REVISIONS ? "tabs" : "dropdown";
+}
+
+interface RevisionLabelInput {
+  readonly index: number;
+  readonly count: number;
+}
+
+export function selectRevisionLabel({ index, count }: RevisionLabelInput): string {
+  return `v${index + 1}${index === count - 1 ? " (latest)" : ""}`;
+}
+
 export interface ItemQuestionSelectionInput {
   readonly questions: readonly ObservationQuestionStatusResponse[];
   readonly target?: ObservationQuestionKey | null;

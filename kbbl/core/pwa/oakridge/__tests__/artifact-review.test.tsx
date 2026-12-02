@@ -4,10 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import currentBrief from "../__fixtures__/current-brief.json";
 import { ArtifactReview } from "../components/organisms/ArtifactReview";
+import { VIEWERS } from "../artifactRegistry";
 import type { ArtifactDetail, ParkedGate } from "../artifact-types";
 import { invalidateCachedRunUnits } from "../client";
 import {
-  ARTIFACT_FIXTURE, PARKED_GATE_FIXTURE, approveAssessment, assessmentApproval, assessmentArtifact, assessmentFetch, approvedFixture,
+  ARTIFACT_FIXTURE, PARKED_GATE_FIXTURE, REVISION_FIXTURE, approveAssessment, assessmentApproval, assessmentArtifact, assessmentFetch, approvedFixture,
   assessmentGate, assessmentRevision, assessmentStatus, directCorrection, dispatchFeedback, dispatchedStatus,
   feedbackAssignment, json, progressLabels, reassessmentStatus, recordedDecision,
   requestAssessmentChanges, withheldApproval, withheldDispatch, describedArtifact, revisedArtifact,
@@ -38,8 +39,10 @@ describe("ArtifactReview", () => {
   it("renders artifact type, producing stage, and revision body", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(json(ARTIFACT_FIXTURE));
     wrap(<ArtifactReview artifactId="art-1" />);
-    expect((await screen.findByTestId("or-artifact-type")).textContent).toBe("spec_v2");
-    expect(screen.getByTestId("or-artifact-stage").textContent).toBe("spec");
+    expect((await screen.findByTestId("or-artifact-type")).textContent).toBe("spec v2");
+    const stage = screen.getByTestId("or-artifact-stage");
+    expect(stage.textContent).toBe("spec");
+    expect(stage.closest("details")).toBe(screen.getByTestId("or-artifact-details"));
     expect(screen.getByTestId("or-revision-body").textContent).toContain("Spec body");
     expect(screen.getByTestId("or-revision-validation").textContent).toContain("true");
     expect(fetch.mock.calls.some(([url]) => /\/history|\/assessments\//.test(String(url)))).toBe(false);
@@ -86,6 +89,168 @@ describe("ArtifactReview", () => {
 it("leaves navigation to the pane frame", () => {
   wrap(<ArtifactReview artifactId="art-1" />);
   expect(screen.queryByText("← Back")).toBeNull();
+});
+
+function withRevisions(count: number): ArtifactDetail {
+  return {
+    ...ARTIFACT_FIXTURE,
+    revisions: Array.from({ length: count }, (_, index) => ({
+      ...REVISION_FIXTURE,
+      id: `rev-${index + 1}`,
+      status: index === 0 ? "approved" : "draft",
+      body: { title: `Revision ${index + 1} body` },
+    })),
+  };
+}
+
+describe("artifact header", () => {
+  it("keeps the title, navigation and one status together above closed details", () => {
+    const artifact = { ...pullRequestArtifact, label: "Build cohort", run_id: "run-123456789" };
+    wrap(<ArtifactReview artifactId={artifact.id} />, artifact);
+    const header = screen.getByTestId("or-artifact-header");
+    const row = within(header).getByTestId("or-artifact-header-row");
+    const navigation = screen.getByTestId("or-rev-tabs");
+    const details = within(header).getByTestId("or-artifact-details");
+
+    expect(screen.getAllByTestId("or-artifact-header-row")).toHaveLength(1);
+    for (const id of ["or-artifact-type", "or-rev-tabs", "or-revision-status", "or-revision-created"]) {
+      expect(within(row).getByTestId(id)).toBeTruthy();
+    }
+    expect(Array.from(row.classList)).toEqual(expect.arrayContaining(["flex", "flex-wrap"]));
+    for (const element of [header, row, navigation]) {
+      expect(element.className).not.toMatch(/overflow-hidden|whitespace-nowrap|(?:^|\s)w-\[/);
+    }
+    expect(screen.getAllByTestId("or-revision-status")).toHaveLength(1);
+    expect(details.hasAttribute("open")).toBe(false);
+    for (const id of ["or-artifact-stage", "or-artifact-type-id", "or-artifact-unit-label", "or-revision-id"]) {
+      expect(screen.getByTestId(id).closest("details")).toBe(details);
+    }
+    expect(within(details).getByText(artifact.run_id)).toBeTruthy();
+    expect(within(header).queryByText("Artifact")).toBeNull();
+
+    for (const mode of ["rendered", "structured"]) {
+      fireEvent.click(screen.getByRole("tab", { name: mode }));
+      expect(screen.getAllByText("rev-2")).toEqual([screen.getByTestId("or-revision-id")]);
+    }
+  });
+
+  it("updates the header and body when switching between the latest and historical revisions", () => {
+    const artifact: ArtifactDetail = {
+      ...ARTIFACT_FIXTURE,
+      revisions: [
+        { ...REVISION_FIXTURE, body: { title: "Earlier body" } },
+        { ...REVISION_FIXTURE, id: "rev-2", status: "draft", body: { title: "Latest body" } },
+      ],
+    };
+    wrap(<ArtifactReview artifactId={artifact.id} />, artifact);
+    expect(screen.getByTestId("or-revision-status").textContent).toBe("draft");
+    expect(screen.queryByTestId("or-revision-historical")).toBeNull();
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Latest body");
+
+    fireEvent.click(screen.getByTestId("or-rev-tab-0"));
+    expect(screen.getByTestId("or-revision-status").textContent).toBe("approved");
+    expect(screen.getByTestId("or-revision-historical").textContent).toBe("Historical revision");
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Earlier body");
+    expect(screen.getByTestId("or-revision-body").textContent).not.toContain("Latest body");
+
+    fireEvent.click(screen.getByTestId("or-rev-tab-1"));
+    expect(screen.getByTestId("or-revision-status").textContent).toBe("draft");
+    expect(screen.queryByTestId("or-revision-historical")).toBeNull();
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Latest body");
+  });
+
+  it("restores run-scoped gate actions on return to the latest revision", () => {
+    wrap(<ArtifactReview artifactId={revisedArtifact.id} />, revisedArtifact, [{ ...PARKED_GATE_FIXTURE, artifact_revision_id: "rev-2" }]);
+    expect(screen.getByTestId("or-artifact-gate-actions")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("or-rev-tab-0"));
+    expect(screen.queryByTestId("or-artifact-gate-actions")).toBeNull();
+    fireEvent.click(screen.getByTestId("or-rev-tab-1"));
+    expect(screen.getByTestId("or-artifact-gate-actions")).toBeTruthy();
+  });
+
+  it("enables editing in an editable viewer only on the latest revision", () => {
+    // The registered PR summary is read-only. Expose edit.enabled at the viewer boundary.
+    vi.spyOn(VIEWERS, "pull_request").mockImplementation(({ edit }) => (
+      <>{edit?.enabled && <button type="button">Edit</button>}</>
+    ));
+    const artifact: ArtifactDetail = {
+      ...pullRequestArtifact,
+      capabilities: { atom_editable: true, commentable: false, reviewable: false, review_items: false },
+    };
+    wrap(<ArtifactReview artifactId={artifact.id} />, artifact);
+    expect(screen.getByRole("button", { name: /edit/i })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("or-rev-tab-0"));
+    expect(screen.queryByRole("button", { name: /edit/i })).toBeNull();
+    fireEvent.click(screen.getByTestId("or-rev-tab-1"));
+    expect(screen.getByRole("button", { name: /edit/i })).toBeTruthy();
+  });
+
+  it("restores assessment decisions on return to the latest assessment", async () => {
+    renderAssessment(reassessmentFixture("assessor_verified", [approveAssessment, requestAssessmentChanges]));
+    expect(await screen.findByTestId("or-assessment-decisions")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("or-rev-tab-0"));
+    expect(screen.queryByTestId("or-assessment-decisions")).toBeNull();
+    fireEvent.click(screen.getByTestId("or-rev-tab-1"));
+    expect(await screen.findByTestId("or-assessment-decisions")).toBeTruthy();
+  });
+
+  it.each([
+    { count: 1, tabs: 0, options: 0 },
+    { count: 2, tabs: 2, options: 0 },
+    { count: 4, tabs: 4, options: 0 },
+    { count: 5, tabs: 0, options: 5 },
+  ])("uses $tabs tabs and $options dropdown options for $count revisions", ({ count, tabs, options }) => {
+    wrap(<ArtifactReview artifactId="art-1" />, withRevisions(count));
+    expect(screen.queryAllByTestId(/^or-rev-tab-\d+$/)).toHaveLength(tabs);
+    expect(Boolean(screen.queryByTestId("or-rev-tabs"))).toBe(tabs > 0);
+    const select = screen.queryByTestId("or-rev-select");
+    expect(Boolean(select)).toBe(options > 0);
+    expect(select?.querySelectorAll("option").length ?? 0).toBe(options);
+  });
+
+  it("selects a historical revision via a numbered button", () => {
+    wrap(<ArtifactReview artifactId="art-1" />, withRevisions(4));
+    expect(screen.getByRole("button", { name: "v4 (latest)" }).getAttribute("aria-pressed")).toBe("true");
+    const tab = screen.getByRole("button", { name: "v2" });
+    fireEvent.click(tab);
+    expect(tab.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("or-revision-historical")).toBeTruthy();
+  });
+
+  it("selects a historical revision via the dropdown", () => {
+    wrap(<ArtifactReview artifactId="art-1" />, withRevisions(5));
+    const select = screen.getByTestId<HTMLSelectElement>("or-rev-select");
+    expect(select.value).toBe("4");
+    expect(Array.from(select.options, (option) => option.textContent)).toEqual(["v1", "v2", "v3", "v4", "v5 (latest)"]);
+    fireEvent.change(select, { target: { value: "0" } });
+    expect(screen.getByTestId("or-revision-status").textContent).toBe("approved");
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Revision 1 body");
+    expect(screen.getByTestId("or-revision-historical")).toBeTruthy();
+  });
+
+  it("leaves revision tabs unpressed when the pinned revision is unavailable", () => {
+    wrap(<ArtifactReview artifactId="art-1" revisionId="absent" />, withRevisions(2));
+    const tabs = within(screen.getByRole("navigation", { name: "Revisions" }));
+    expect(tabs.getAllByRole("button", { pressed: false })).toHaveLength(2);
+    expect(screen.getByText("Recorded revision absent is unavailable.")).toBeTruthy();
+
+    fireEvent.click(tabs.getByRole("button", { name: "v2 (latest)" }));
+    expect(tabs.getByRole("button", { pressed: true }).textContent).toBe("v2 (latest)");
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Revision 2 body");
+  });
+
+  it("lets users select the latest revision directly when the pinned revision is unavailable", () => {
+    wrap(<ArtifactReview artifactId="art-1" revisionId="absent" />, withRevisions(5));
+    const select = screen.getByTestId<HTMLSelectElement>("or-rev-select");
+    const placeholder = within(select).getByRole<HTMLOptionElement>("option", { name: "Select a revision", selected: true });
+    expect(placeholder.disabled).toBe(true);
+    expect(screen.getByText("Recorded revision absent is unavailable.")).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: "4" } });
+    expect(within(select).getByRole("option", { name: "v5 (latest)", selected: true })).toBeTruthy();
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Revision 5 body");
+    expect(screen.queryByText("Recorded revision absent is unavailable.")).toBeNull();
+  });
 });
 
 describe("artifact presentation", () => {
