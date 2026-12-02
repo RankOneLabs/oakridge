@@ -1,53 +1,25 @@
 import { type PaneSlots } from "../../lib/pane-selection";
 import { FeedbackMessage } from "../../../components/atoms/FeedbackMessage";
-import { selectBulkHideActionLabel, selectBulkHideFailureMessage, type BulkHideOutcome } from "../../../lib/session-bulk-hide";
+import { selectBulkHideActionLabel, selectBulkHideFailureMessage } from "../../../lib/session-bulk-hide";
 import { Button } from "../../../components/atoms/Button";
 import { useState, type ReactNode } from "react";
 
-import { selectRunSidebarSessionVisibility, type RunSidebarSessionRow } from "../../lib/run-overview";
-
-export interface RunHideEndedControl {
-  eligibleCount: number;
-  isArmed: boolean;
-  isPending: boolean;
-  outcome: BulkHideOutcome | undefined;
-  onPress: () => void;
-}
+import type { RunHideEndedControl } from "../../hooks/useRunHideEndedControl";
+import { selectRunSidebarVisibility, type RunSidebarView, type SidebarSessionRow } from "../../lib/run-sidebar";
+import { RunSidebarUnitGroup } from "./RunSidebarUnitGroup";
 
 interface RunSidebarSessionsProps {
   hideEnded: RunHideEndedControl;
-  rows: readonly RunSidebarSessionRow[];
-  /** Whether the gate read answered. When it did not, no row can carry "needs you". */
-  isActionStateKnown: boolean;
-  /** Whether the attempt read answered. When it did not, no row exists to show. */
-  isSessionListKnown: boolean;
-  /** Sessions currently on screen in either slot, so the list can mark them. */
+  view: RunSidebarView;
   slotsOf: (id: string) => PaneSlots;
-  renderRow: (row: RunSidebarSessionRow, slots: PaneSlots) => ReactNode;
+  renderRow: (row: SidebarSessionRow, slots: PaneSlots) => ReactNode;
 }
 
-/**
- * Every session of the run — prior attempts included — in the order the route
- * returned them.
- *
- * Presentational: rows arrive already derived by `selectRunSidebarSessions`,
- * and the component speaks session ids rather than panes so the pane model
- * stays the host's concern.
- *
- * An unread gate list and a run with nothing open produce the same rows — no
- * "needs you" anywhere — so the section says which one it is rather than let
- * the absence of markers speak for itself.
- */
-export function RunSidebarSessions({
-  hideEnded,
-  rows,
-  isActionStateKnown,
-  isSessionListKnown,
-  slotsOf,
-  renderRow,
-}: RunSidebarSessionsProps) {
+export function RunSidebarSessions({ hideEnded, view, slotsOf, renderRow }: RunSidebarSessionsProps) {
   const [showArchived, setShowArchived] = useState(false);
-  const visibility = selectRunSidebarSessionVisibility(rows, showArchived);
+  const visibility = selectRunSidebarVisibility(view, showArchived);
+  const hasRows = view.groups.some((group) => group.rows.length > 0);
+  const hasVisibleRows = visibility.groups.some((group) => group.rows.length > 0);
   return (
     <section className="or-run-sidebar__section" data-testid="or-sidebar-sessions">
       <h3 className="or-run-sidebar__heading">Sessions</h3>
@@ -70,7 +42,7 @@ export function RunSidebarSessions({
         </FeedbackMessage>
         {hideEnded.outcome.failures.map((failure) => <FeedbackMessage key={failure.sid} tone="danger">{selectBulkHideFailureMessage(failure)}</FeedbackMessage>)}
       </>}
-      {!isActionStateKnown && (
+      {!view.is_action_state_known && (
         <p
           className="or-run-sidebar__empty text-[var(--amber-fg)]"
           role="status"
@@ -79,7 +51,7 @@ export function RunSidebarSessions({
           Gate status unavailable
         </p>
       )}
-      {!isSessionListKnown && (
+      {!view.is_session_list_known && (
         <p
           className="or-run-sidebar__empty text-[var(--amber-fg)]"
           role="status"
@@ -88,16 +60,18 @@ export function RunSidebarSessions({
           Session list unavailable
         </p>
       )}
-      {isSessionListKnown && rows.length === 0 && (
+      {view.is_session_list_known && !hasRows && (
         <p className="or-run-sidebar__empty" data-testid="or-sidebar-sessions-empty">
           No sessions yet.
         </p>
       )}
-      {isSessionListKnown && rows.length > 0 && visibility.visible_rows.length === 0 && (
+      {view.is_session_list_known && hasRows && !hasVisibleRows && (
         <p className="or-run-sidebar__empty">All sessions are archived.</p>
       )}
-      <ul className="or-run-sidebar__list">
-        {visibility.visible_rows.map((row) => renderRow(row, slotsOf(row.session_id)))}
+      <ul className="or-run-sidebar__list" data-testid="or-sidebar-unit-groups">
+        {visibility.groups.map((group) => (
+          <RunSidebarUnitGroup key={group.unit_id} group={group} renderRow={renderRow} slotsOf={slotsOf} />
+        ))}
       </ul>
     </section>
   );
