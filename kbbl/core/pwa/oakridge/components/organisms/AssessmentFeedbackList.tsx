@@ -7,7 +7,7 @@ import type { AssessmentViewerInput } from "../../artifactRegistry";
 import { authorizeAssessmentFeedback, createAssessmentFeedback, type AssessmentAddress } from "../../client-assessment";
 import { invalidateCachedRunUnits } from "../../client-units";
 import { invalidateAssessmentReads } from "../../hooks/useAssessmentHistory";
-import { selectAssessmentFeedbackItems, type selectFeedbackRejections } from "../../lib/assessment-feedback";
+import { selectAssessmentAgents, selectAssessmentFeedbackItems, type selectFeedbackRejections } from "../../lib/assessment-feedback";
 import { assessmentMutationKey, EMPTY_ITEM_DRAFT, selectItemActions } from "../../lib/assessment-review";
 import type { OperatorAssessmentRead } from "../../operator-contracts/projections/assessment-status";
 import { assessmentDraftKey, selectAssessmentDraft, useAssessmentDrafts } from "../../state/assessmentDrafts";
@@ -24,7 +24,7 @@ interface AssessmentFeedbackListProps {
 
 export function AssessmentFeedbackList({ address, status, body, input, gate, rejections }: AssessmentFeedbackListProps) {
   const items = selectAssessmentFeedbackItems({ status, body, proposal_paths: input.paths, workers: input.workers });
-  const agents = input.workers.filter(({ kind }) => kind === "agent");
+  const agents = selectAssessmentAgents(input.workers);
   const key = assessmentDraftKey(address, status.assessment_revision);
   const draft = useAssessmentDrafts((state) => selectAssessmentDraft(state, key));
   const updateChoice = useAssessmentDrafts((state) => state.updateChoice);

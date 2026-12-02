@@ -183,7 +183,8 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
   } : undefined;
   const isLatestRevision = revision !== undefined && revIdx === revisions.length - 1;
   const assessmentInput = revision ? selectAssessmentViewerInput({ artifact, revision }) : null;
-  const EffectiveViewer = Viewer ?? (adjudicationGate && isLatestRevision ? CurrentAssessmentReview : null);
+  const hasAssessmentViewer = assessmentInput?.has_assessment_operations || (adjudicationGate && isLatestRevision);
+  const EffectiveViewer = Viewer ?? (hasAssessmentViewer ? CurrentAssessmentReview : null);
   const receivedContext = revision?.received_context ?? artifact.received_context;
   const artifactContent = revision ? (
         <section className="or-artifact-detail__revision">

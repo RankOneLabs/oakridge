@@ -43,6 +43,10 @@ export interface AssessmentFeedbackItemsInput {
   readonly workers: readonly OperatorProjectedWorker[];
 }
 
+export function selectAssessmentAgents(workers: readonly OperatorProjectedWorker[]): readonly OperatorProjectedWorker[] {
+  return workers.filter(({ kind }) => kind === "agent");
+}
+
 function valuesAtPath(body: unknown, path: readonly OperatorPathSegment[]): unknown[] {
   const [segment, ...rest] = path;
   if (!segment) return [body];
@@ -170,6 +174,8 @@ interface AssessmentDecisionHistoryInput {
 export function selectAssessmentDecisionHistory({
   recorded_decisions, revision_ids,
 }: AssessmentDecisionHistoryInput): readonly OperatorRevisionDecision[] {
-  return recorded_decisions.filter(({ target_revision_id, approved_assessment_revision_id }) =>
-    revision_ids.has(target_revision_id) || (approved_assessment_revision_id !== null && revision_ids.has(approved_assessment_revision_id)));
+  return recorded_decisions.filter(({ target_revision_id, reviewed_revision_id, approved_assessment_revision_id }) =>
+    revision_ids.has(target_revision_id)
+    || (reviewed_revision_id !== null && revision_ids.has(reviewed_revision_id))
+    || (approved_assessment_revision_id !== null && revision_ids.has(approved_assessment_revision_id)));
 }

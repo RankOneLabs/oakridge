@@ -4,7 +4,8 @@ import {
   proposalRejection, reassessmentStatus, recordedDecision, unrelatedDecision,
 } from "../__fixtures__/assessment-review";
 import type { OperatorAssessmentRead } from "../operator-contracts/projections/assessment-status";
-import { selectAssessmentDecisionHistory, selectAssessmentFeedbackItems, selectAssignmentProgressLabel, selectFeedbackRejections } from "./assessment-feedback";
+import type { OperatorProjectedWorker } from "../operator-contracts/projections/unit-view";
+import { selectAssessmentAgents, selectAssessmentDecisionHistory, selectAssessmentFeedbackItems, selectAssignmentProgressLabel, selectFeedbackRejections } from "./assessment-feedback";
 
 function feedbackItem(status: OperatorAssessmentRead = assessmentStatus()) {
   const artifact = assessmentArtifact();
@@ -61,10 +62,16 @@ it("keeps follow-up rejection reasons by assignment in time order", () => {
   expect(by_assignment.get("a1")?.map(({ reason }) => reason)).toEqual(["Earlier reason.", "Follow-up is outside scope."]);
 });
 
-it("keeps decisions targeting or approving one of the assessment's raw revisions", () => {
-  const targeted = recordedDecision();
+it("offers only agent workers as dispatch recipients", () => {
+  const builder: OperatorProjectedWorker = { key: "builder", label: "Builder", kind: "agent" };
+  expect(selectAssessmentAgents([builder, { key: "pr_watch", label: "PR watch", kind: "code" }])).toEqual([builder]);
+});
+
+it("keeps decisions targeting, reviewing, or approving an assessment revision in order", () => {
+  const targeted = recordedDecision({ reviewed_revision_id: null });
+  const dispatch = { ...unrelatedDecision, review: "assessment_review", decision: "request_build_changes", reviewed_revision_id: "assessment:1" };
   expect(selectAssessmentDecisionHistory({
-    recorded_decisions: [targeted, assessmentApproval, unrelatedDecision],
+    recorded_decisions: [targeted, dispatch, assessmentApproval, unrelatedDecision],
     revision_ids: new Set(["assessment:1", "assessment:2"]),
-  })).toEqual([targeted, assessmentApproval]);
+  })).toEqual([targeted, dispatch, assessmentApproval]);
 });

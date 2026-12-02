@@ -140,7 +140,6 @@ const editAssessment = (label: string, value: string) => fireEvent.change(screen
 const assessmentButton = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 const assessmentDraftValues = () => ["Rejection reason", "Operator feedback"].map((label) => screen.getByLabelText<HTMLTextAreaElement>(label).value);
 const decisionPath = "/reviews/assessment_review/decide";
-
 describe("assessment feedback loop", () => {
   it("places the summary and evidenced proposal before the single final decision region", async () => {
     renderAssessment({ gates: [assessmentGate(assessmentRevision(1), [withheldApproval, dispatchFeedback, requestAssessmentChanges])] });
@@ -178,7 +177,7 @@ describe("assessment feedback loop", () => {
     expect(screen.getByTestId("or-assessment-summary").textContent).toContain(returned ? "1 returned for update" : "Next step: Accept");
     if (returned) {
       expect(within(item).getByTestId("or-assessment-returned").textContent).toBe("Returned for update");
-      expect(within(item).getByLabelText("Follow-up rejection reason")).toBeTruthy();
+      expect(within(item).getByLabelText("Follow-up rejection reason for Builder")).toBeTruthy();
       expect(screen.getAllByRole("button", { name: "Authorize dispatch" })).toHaveLength(1);
     } else expect(assessmentButton("Accept").disabled).toBe(false);
   });
@@ -188,11 +187,12 @@ describe("assessment feedback loop", () => {
     expect(rows.map((row) => [row.dataset.progress, row.textContent])).toEqual(progressLabels.map(([progress, label]) => [progress, `Builder${label}`]));
   });
   it.each([
-    ["Rejection reason", "Already addressed", assessmentStatus(), { kind: "reject", item: "p1", reason: "Already addressed" }],
-    ["Follow-up rejection reason", "Out of scope", dispatchedStatus("returned_for_update"), { kind: "reject_follow_up", assignment: "a1", reason: "Out of scope" }],
-  ] as const)("records %s with approval", async (label, reason, status, disposition) => {
-    const { postBody } = renderAssessment({ status });
-    fireEvent.change(await screen.findByLabelText(label), { target: { value: ` ${reason} ` } });
+    ["Rejection reason", { kind: "reject", item: "p1", reason: "Already addressed" }],
+    ["Follow-up rejection reason for Builder", { kind: "reject_follow_up", assignment: "a1", reason: "Out of scope" }],
+    ["Follow-up rejection reason for Assessor", { kind: "reject_follow_up", assignment: "a2", reason: "Already fixed" }],
+  ] as const)("records %s with approval", async (label, disposition) => {
+    const { postBody } = renderAssessment(disposition.kind === "reject" ? {} : { status: dispatchedStatus("returned_for_update", ["builder", "assessor"]) });
+    fireEvent.change(await screen.findByLabelText(label), { target: { value: ` ${disposition.reason} ` } });
     fireEvent.click(assessmentButton("Accept"));
     expect(await postBody(decisionPath)).toEqual({ decision: "accept", target: "assessment:1", assessed_revision: "build:1", dispositions: [disposition] });
   });
@@ -263,10 +263,10 @@ describe("assessment feedback loop", () => {
     act(() => seedReassessment(client, fixture));
     await waitFor(() => expect(assessmentDraftValues()).toEqual(["", ""]));
   });
-  it("shows the approved report with recorded reasons and timestamps from existing reads", async () => {
+  it.each(["assessment", "unregistered"])("shows the approved report from existing reads for the %s view", async (component_id) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const decisions = [recordedDecision(), assessmentApproval];
-    const { fetch, requests } = renderAssessment(approvedFixture(decisions));
+    const { fetch, requests } = renderAssessment(approvedFixture(decisions, component_id));
     const report = await screen.findByTestId("or-assessment-report");
     expect(within(report).getByText("Approved")).toBeTruthy();
     expect(within(report).getAllByTestId("or-assessment-item").map((item) => [item.dataset.disposition, item.querySelector("h4")?.textContent]))

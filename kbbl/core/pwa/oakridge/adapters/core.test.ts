@@ -173,9 +173,10 @@ describe("v2 development adapters", () => {
       revisions: ["assessment:1", "assessment:2"].map((id) => ({ ...revision, id, artifact_key: "assessment" })),
     };
     const targeted = recordedDecision();
-    const unit = withUnitFields(cohort, { recorded_decisions: [targeted, assessmentApproval, unrelatedDecision] });
+    const dispatch = recordedDecision({ decision: "request_build_changes", target_revision_id: "build:1", effect_target_revision_id: "build:1" });
+    const unit = withUnitFields(cohort, { recorded_decisions: [targeted, dispatch, assessmentApproval, unrelatedDecision] });
     const result = revisionToArtifact(artifact, unit);
-    expect(result.ok && result.value.assessment_decisions).toEqual(has_assessment_operations ? [targeted, assessmentApproval] : []);
+    expect(result.ok && result.value.assessment_decisions).toEqual(has_assessment_operations ? [targeted, dispatch, assessmentApproval] : []);
   });
   it("retains the cohort label so assessment revisions can find their brief", () => {
     const artifact = revisionToArtifact(sample.artifact as unknown as OperatorArtifactDetail, cohort);

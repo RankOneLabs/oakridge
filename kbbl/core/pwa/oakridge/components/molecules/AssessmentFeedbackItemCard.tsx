@@ -47,6 +47,11 @@ export function AssessmentFeedbackItemCard({
           <p className="whitespace-pre-wrap" key={`${created_at}:${index}`}>
             Follow-up rejected{reason === null ? "." : `: ${reason}`}
           </p>)}
+        {actions?.follow_up_assignments.includes(assignment) && <label className="mt-2 block space-y-1">
+          <span>Follow-up rejection reason for {recipient_label}</span>
+          <TextArea disabled={is_disabled} value={follow_ups[assignment] ?? ""}
+            onChange={(event) => onFollowUpChange(assignment, event.target.value)} />
+        </label>}
       </li>)}
     </ul>}
     {rejection && <p className="whitespace-pre-wrap">Rejected{rejection.reason === null ? "." : `: ${rejection.reason}`}</p>}
@@ -68,8 +73,6 @@ export function AssessmentFeedbackItemCard({
         <Button disabled={actions.authorize.is_disabled} onClick={onAuthorize}>Authorize dispatch</Button>
         {actions.authorize.withheld_reason && <span role="status"> — {actions.authorize.withheld_reason}</span>}
       </div>}
-      {actions.follow_up_assignments.map((assignment) => <TextArea key={assignment} aria-label="Follow-up rejection reason"
-        value={follow_ups[assignment] ?? ""} onChange={(event) => onFollowUpChange(assignment, event.target.value)} />)}
     </fieldset>}
   </article>;
 }

@@ -10,14 +10,22 @@ export interface AssessmentAddress {
   readonly artifact: string;
 }
 
+export interface AssessmentFeedbackHistory {
+  readonly newest_event_id: string | null;
+  readonly dispositions: readonly OperatorRecordedFeedbackDisposition[];
+}
+
 const assessmentPath = (address: AssessmentAddress): string =>
   `${unitPath(address.run, address.unit)}/assessments/${encodeURIComponent(address.artifact)}`;
 
 export const readAssessmentStatus = (address: AssessmentAddress): Promise<OperatorAssessmentRead> =>
   oakridgeGet(`${assessmentPath(address)}/status`);
 
-export async function readAssessmentFeedbackDispositions(address: AssessmentAddress): Promise<readonly OperatorRecordedFeedbackDisposition[]> {
+export async function readAssessmentFeedbackDispositions(
+  address: AssessmentAddress, previous?: AssessmentFeedbackHistory,
+): Promise<AssessmentFeedbackHistory> {
   const dispositions: OperatorRecordedFeedbackDisposition[] = [];
+  let newest_event_id: string | null = null;
   let cursor: string | null = null;
   do {
     const params = new URLSearchParams({ limit: "100" });
@@ -26,10 +34,20 @@ export async function readAssessmentFeedbackDispositions(address: AssessmentAddr
     const page = parseUnitHistory(await oakridgeGet(path));
     if (!page.ok) throw new Error(`oakridge ${path}: ${page.error.detail}`);
     if (page.value.unit_id !== address.unit) throw new Error(`oakridge ${path}: history returned the wrong unit`);
-    dispositions.push(...page.value.events.flatMap((event) => event.feedback_dispositions ?? []));
+    const events = page.value.events;
+    newest_event_id ??= events[0]?.id ?? null;
+    // History is newest first. When the cached event is reached, reuse the older dispositions.
+    const cachedIndex = previous ? events.findIndex(({ id }) => id === previous.newest_event_id) : -1;
+    const newEvents = cachedIndex < 0 ? events : events.slice(0, cachedIndex);
+    dispositions.push(...newEvents.flatMap((event) => event.feedback_dispositions ?? []));
+    if (previous && cachedIndex >= 0) {
+      if (newest_event_id === previous.newest_event_id) return previous;
+      return { newest_event_id, dispositions: [...dispositions, ...previous.dispositions] };
+    }
     cursor = page.value.next_cursor;
   } while (cursor !== null);
-  return dispositions;
+  // If the cached event is gone, the full traversal has rebuilt the history.
+  return { newest_event_id, dispositions };
 }
 
 export const decideAssessment = (address: AssessmentAddress, review: string, command: OperatorDecideAssessmentRequest) =>

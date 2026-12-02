@@ -33,7 +33,7 @@ export function assessmentArtifact(
     projected_schemas: projectedSchemas as OperatorSchema[],
     has_assessment_operations: true,
     proposal_paths: [[{ kind: "field", value: "proposals" }, { kind: "each" }]],
-    projected_workers: [{ key: "builder", label: "Builder", kind: "agent" }],
+    projected_workers: [{ key: "builder", label: "Builder", kind: "agent" }, { key: "assessor", label: "Assessor", kind: "agent" }],
   };
 }
 
@@ -52,8 +52,9 @@ export function assessmentStatus(overrides: Partial<OperatorAssessmentRead> = {}
   };
 }
 
-export function dispatchedStatus(progress: OperatorAssignmentProgress): OperatorAssessmentRead {
-  return assessmentStatus({ unresolved_proposals: [], items: [{ item: "p1", assignments: [feedbackAssignment(progress)] }] });
+export function dispatchedStatus(progress: OperatorAssignmentProgress, recipients: readonly string[] = ["builder"]): OperatorAssessmentRead {
+  const assignments = recipients.map((recipient, index) => ({ ...feedbackAssignment(progress, `a${index + 1}`), recipient }));
+  return assessmentStatus({ unresolved_proposals: [], items: [{ item: "p1", assignments }] });
 }
 
 export function reassessmentStatus(progress: OperatorAssignmentProgress): OperatorAssessmentRead {
@@ -200,8 +201,6 @@ export function json(body: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
-
-
 export function seedArtifact(client: QueryClient, artifact: ArtifactDetail, gates: ParkedGate[]) {
   client.setQueryData(["oakridge", "artifact", artifact.id], artifact);
   client.setQueryData(["oakridge", "run", artifact.run_id, "gates"], gates);
@@ -294,7 +293,7 @@ export const allAssignmentProgress = assessmentStatus({
   items: [{ item: "p1", assignments: progressLabels.map(([progress], index) => feedbackAssignment(progress, `a${index}`)) }],
 });
 
-export const approvedFixture = (decisions: readonly OperatorRevisionDecision[] = []): FeedbackLoopFixture => ({
-  artifact: assessmentArtifact([assessmentRevision(1), assessmentRevision(2)], decisions),
+export const approvedFixture = (decisions: readonly OperatorRevisionDecision[] = [], component_id = "assessment"): FeedbackLoopFixture => ({
+  artifact: { ...assessmentArtifact([assessmentRevision(1), assessmentRevision(2)], decisions), component_id },
   gates: [], status: reportStatus(), history: assessmentHistory([followUpRejection, proposalRejection]),
 });
