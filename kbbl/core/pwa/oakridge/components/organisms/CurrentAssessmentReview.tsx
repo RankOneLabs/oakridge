@@ -1,29 +1,52 @@
-import { compositeId } from "../../adapters/core";
-import { useQuery } from "@tanstack/react-query";
+import { FeedbackMessage } from "../../../components/atoms/FeedbackMessage";
 import type { ViewerProps } from "../../artifactRegistry";
-import { readAssessmentStatus } from "../../client-assessment";
-import { invalidateCachedRunUnits } from "../../client-units";
-import { AssessmentDecisionBar } from "./AssessmentDecisionBar";
+import { useAssessmentHistory } from "../../hooks/useAssessmentHistory";
+import { useAssessmentStatus } from "../../hooks/useAssessmentStatus";
+import { selectAssessmentFeedbackItems, selectFeedbackRejections } from "../../lib/assessment-feedback";
+import { selectAssessmentAddress, selectAssessmentFinalDecisions, selectAssessmentPresentation, selectAssessmentSummary,
+  selectIsCurrentAssessmentRevision, type AssessmentStatusRead } from "../../lib/assessment-review";
+import { AssessmentReport } from "../molecules/AssessmentReport";
+import { AssessmentSummary } from "../molecules/AssessmentSummary";
 import { StructuredValue } from "../molecules/StructuredValue";
+import { AssessmentFeedbackList } from "./AssessmentFeedbackList";
 
-export function CurrentAssessmentReview({ body }: ViewerProps) {
-  return <section data-testid="or-assessment-viewer"><h3>Assessment</h3><StructuredValue value={body} /></section>;
-}
+export function CurrentAssessmentReview({ body, source, assessment, gate }: ViewerProps) {
+  const address = assessment && source ? selectAssessmentAddress(assessment, source.run_id) : null;
+  const has_open_adjudication = gate?.requires_adjudication === true && gate.assessment_revision_id === source?.revision_id;
+  const enabled = address !== null && (assessment?.has_assessment_operations === true || has_open_adjudication);
+  const query = useAssessmentStatus(address, enabled);
+  const history = useAssessmentHistory(address, enabled);
+  const read: AssessmentStatusRead = !enabled ? { kind: "disabled" }
+    : query.isError ? { kind: "error", message: query.error.message }
+    : query.data ? { kind: "loaded", status: query.data } : { kind: "loading" };
+  const is_current = read.kind === "loaded" && address !== null && source !== undefined
+    && selectIsCurrentAssessmentRevision({ address, status: read.status, revision_id: source.revision_id });
+  const presentation = selectAssessmentPresentation({ read, is_current, has_open_adjudication });
 
-export function AssessmentControls({ body, source, assessment, gate }: ViewerProps) {
-  const address = source && assessment ? { run: source.run_id, unit: assessment.unitId, artifact: assessment.artifact } : null;
-  const status = useQuery({
-    queryKey: ["oakridge", "assessment", address],
-    queryFn: () => readAssessmentStatus(address!),
-    enabled: address !== null,
-  });
-  const currentId = status.data && address && compositeId({ kind: "artifact", runId: address.run,
-    unitId: address.unit, name: `${address.artifact}:${status.data.assessment_revision}` });
-  if (currentId && currentId !== source?.revision_id) return <p role="status">A newer assessment is available. Open the latest revision to review it.</p>;
-  return <>
-    {status.isError && <p role="alert">{status.error.message}</p>}
-    {status.data && gate && address && assessment && <AssessmentDecisionBar key={status.data.assessment_revision} address={address} status={status.data}
-      gate={gate} assessed={assessment.subject} workers={assessment.workers} paths={assessment.paths} body={body}
-      onRecorded={() => { invalidateCachedRunUnits(address.run); void status.refetch(); }} />}
-  </>;
+  return <section className="space-y-4" data-testid="or-assessment-viewer">
+    {presentation.kind === "body" && <>
+      <h3>Assessment</h3><StructuredValue value={body} />
+      {presentation.error !== null && <p role="alert">{presentation.error}</p>}
+    </>}
+    {presentation.kind === "superseded" && <>
+      <p role="status">A newer assessment is available. Open the latest revision to review it.</p>
+      <StructuredValue value={body} />
+    </>}
+    {presentation.kind !== "body" && presentation.kind !== "superseded" && address && assessment && (() => {
+      const { status } = presentation;
+      const items = selectAssessmentFeedbackItems({ status, body, proposal_paths: assessment.paths, workers: assessment.workers });
+      const rejections = selectFeedbackRejections(history.data ?? []);
+      const activeGate = presentation.kind === "active" ? gate ?? null : null;
+      const decisions = activeGate ? selectAssessmentFinalDecisions({
+        gate: activeGate, includes_plain: activeGate.artifact_revision_id === source?.revision_id,
+      }) : [];
+      return <>
+        {presentation.kind === "report" ? <AssessmentReport items={items} decisions={assessment.decisions} rejections={rejections} /> : <>
+          <AssessmentSummary summary={selectAssessmentSummary({ items, decisions })} />
+          <AssessmentFeedbackList address={address} status={status} body={body} input={assessment} gate={activeGate} rejections={rejections} />
+        </>}
+        {history.error && <FeedbackMessage tone="danger">Feedback history unavailable: {history.error.message}</FeedbackMessage>}
+      </>;
+    })()}
+  </section>;
 }
