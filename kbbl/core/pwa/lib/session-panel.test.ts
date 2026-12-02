@@ -8,7 +8,7 @@ import { INITIAL_SESSION_TRANSCRIPT_STATE } from "../state/session-transcript-st
 import type { PendingSend, SessionEpochFrame, SessionSnapshot, TurnKey, UiOpenTurn } from "../types";
 import { applyEpochFrame, applyIncrementalFrames } from "./session-frames";
 import {
-  selectActiveTool, selectElapsedStartMs, selectLatestAgentLine, selectPanelExecution,
+  selectActiveTool, selectCostLabel, selectElapsedStartMs, selectLatestAgentLine, selectPanelExecution,
   selectPanelPermissions, selectPlanProgress, selectQueuedTurns, selectRunningTurn,
   selectUsageLabel, type PanelExecutionInput,
 } from "./session-panel";
@@ -100,6 +100,12 @@ it("formats context usage with or without a capacity", () => {
   expect(selectUsageLabel({ ...usage, size: null })).toBe("1k tokens");
   expect(selectUsageLabel({ ...usage, used: null })).toBeNull();
   expect(selectUsageLabel(null)).toBeNull();
+});
+
+it("formats cost only when a cost was reported", () => {
+  expect(selectCostLabel({ ...usage, cost: { amount: 0.42, currency: "USD" } })).toBe("0.42 USD");
+  expect(selectCostLabel(usage)).toBeNull();
+  expect(selectCostLabel(null)).toBeNull();
 });
 
 it("reads the latest output beyond the transcript window", () => {

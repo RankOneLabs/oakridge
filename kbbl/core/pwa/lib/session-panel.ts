@@ -77,6 +77,12 @@ export function selectUsageLabel(usage: UiUsage | null): string | null {
   return usage.size !== null ? `${used}/${formatTokens(usage.size)}` : used;
 }
 
+export function selectCostLabel(usage: UiUsage | null): string | null {
+  if (usage === null || usage.cost === null) return null;
+  const { amount, currency } = usage.cost;
+  return `${amount} ${currency}`;
+}
+
 export function selectLatestAgentLine(transcript: PanelTranscript): string | null {
   return transcript.session_state.latest_agent_line?.text ?? null;
 }

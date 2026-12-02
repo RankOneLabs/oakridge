@@ -3,7 +3,7 @@ import { useElapsedSeconds } from "../../hooks/useElapsedSeconds";
 import { operatorStateLabel } from "../../lib/operator-state";
 import {
   selectActiveTool, selectElapsedStartMs, selectLatestAgentLine, selectPanelExecution,
-  selectPanelTranscript, selectPanelPermissions, selectPlanProgress, selectQueuedTurns, selectRunningTurn, selectUsageLabel,
+  selectPanelTranscript, selectPanelPermissions, selectPlanProgress, selectQueuedTurns, selectRunningTurn,
 } from "../../lib/session-panel";
 import { useSessionTranscript } from "../../state/session-transcript-store";
 import type { PendingSend, SessionSnapshot } from "../../types";
@@ -36,7 +36,6 @@ export function AgentStatusPanel({
   const plan = selectPlanProgress(transcript);
   const permissions = selectPanelPermissions(transcript);
   const queue = selectQueuedTurns(transcript);
-  const usage = selectUsageLabel(transcript.session_state.usage);
 
   return (
     <section className="agent-status-panel" aria-label="Agent status">
@@ -71,7 +70,6 @@ export function AgentStatusPanel({
           ))}
         </StatusRow>
       )}
-      {usage !== null && <StatusRow label="context">{usage}</StatusRow>}
     </section>
   );
 }
