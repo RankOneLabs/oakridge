@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import type { ViewerProps } from "../../artifactRegistry";
 import { parseCurrentAnalysis } from "../../lib/spec-analysis";
 import { selectAnalysisCounts, selectAnalysisSections, selectCodeHotspots, selectOperatorDecisions, selectRequirementsByStatus, type AnalysisSection, type FindingReference } from "../../lib/current-analysis";
@@ -72,11 +72,53 @@ function RequirementsPanel({ analysis, grading, onOpenOriginalInput }: { analysi
   </div>;
 }
 
-function HotspotsPanel({ analysis, onOpenFinding }: { analysis: CurrentAnalysis; onOpenFinding: OpenFinding }) {
+function HotspotsPanel({ analysis, onShowRequirements }: { analysis: CurrentAnalysis; onShowRequirements: () => void }) {
   const hotspots = selectCodeHotspots(analysis);
+  const [scrollTarget, setScrollTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!scrollTarget) return;
+    scrollTarget.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    setScrollTarget(null);
+  }, [scrollTarget]);
+
+  const onOpenFinding: OpenFinding = (event, reference) => {
+    event.preventDefault();
+    // All panels stay mounted. Resolve the legacy anchor within its requirement
+    // and this viewer, then scroll after the Requirements tab becomes visible.
+    const viewer = event.currentTarget.closest("article");
+    const index = selectRequirementsByStatus(analysis).findIndex(({ requirement }) => requirement.id === reference.requirement_id);
+    const requirement = viewer?.querySelectorAll<HTMLElement>('[data-testid="or-analysis-requirement"]')[index];
+    setScrollTarget(requirement?.getElementsByTagName("section").namedItem(`finding-${reference.finding.id}`) ?? null);
+    onShowRequirements();
+  };
   if (hotspots.length === 0) return <p className="text-sm text-[var(--text-muted)]">No code hotspots.</p>;
-  return <ul className="space-y-1">{hotspots.map((hotspot) => <li key={hotspot.path}><code>{hotspot.path}</code>: {hotspot.references.map((reference) =>
-    <FindingLink key={reference.finding.id} reference={reference} onOpenFinding={onOpenFinding}>{`${reference.requirement_id}/${reference.finding.id}`}</FindingLink>)}</li>)}</ul>;
+  return <>
+    <p data-testid="or-hotspots-caption" className="text-sm text-[var(--text-muted)]">Score = 5 × blocking + 2 × warning. A triage heuristic for where to look first, not a verdict.</p>
+    <ul className="space-y-3">
+      {hotspots.map((hotspot) => (
+        <li key={hotspot.path} data-testid="or-hotspot" data-path={hotspot.path} className="space-y-1 rounded border border-[var(--border-muted)] p-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <code className="or-code min-w-0 break-all" title={hotspot.path}>{hotspot.path}</code>
+            <Chip tone={selectStatusTone("blocking")} testId="or-hotspot-blocking">{hotspot.blocking_count} blocking</Chip>
+            <Chip tone={selectStatusTone("warning")} testId="or-hotspot-warning">{hotspot.warning_count} warning</Chip>
+            <Chip tone="neutral" testId="or-hotspot-requirements">{hotspot.requirement_count} {hotspot.requirement_count === 1 ? "requirement" : "requirements"}</Chip>
+            <span data-testid="or-hotspot-score" className="text-xs text-[var(--text-muted)]">Triage heuristic score {hotspot.score}</span>
+          </div>
+          {hotspot.requirements.map((group) => (
+            <div key={group.requirement_id} data-testid="or-hotspot-requirement" data-requirement-id={group.requirement_id} className="ml-3 flex flex-wrap items-center gap-1.5">
+              <code className="or-code">{group.requirement_id}</code>
+              {group.references.map((reference) => (
+                <span key={`${group.requirement_id}/${reference.finding.id}`} className="inline-flex items-center gap-1">
+                  <FindingLink reference={reference} onOpenFinding={onOpenFinding}>{reference.finding.id}</FindingLink>
+                  <Chip tone={selectStatusTone(reference.finding.severity)}>{reference.finding.severity}</Chip>
+                </span>
+              ))}
+            </div>
+          ))}
+        </li>
+      ))}
+    </ul>
+  </>;
 }
 
 function DecisionsPanel({ analysis, onOpenFinding }: { analysis: CurrentAnalysis; onOpenFinding: OpenFinding }) {
@@ -106,7 +148,7 @@ export function CurrentSpecAnalysisViewer(props: ViewerProps) {
       const onOpenFinding: OpenFinding = (event, reference) => { event.preventDefault(); section.openAnchor("requirements", `finding-${reference.finding.id}`); };
       return {
         requirements: <RequirementsPanel analysis={analysis} grading={props} onOpenOriginalInput={() => section.openAnchor("original_input", "original-input")} />,
-        hotspots: <HotspotsPanel analysis={analysis} onOpenFinding={onOpenFinding} />,
+        hotspots: <HotspotsPanel analysis={analysis} onShowRequirements={() => section.select("requirements")} />,
         decisions: <DecisionsPanel analysis={analysis} onOpenFinding={onOpenFinding} />,
         original_input: <OriginalInput text={selectOriginalSpec(props.source?.producing_attempt_inputs)} />,
       };

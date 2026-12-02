@@ -1,75 +1,48 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 
 import { RunDetailView } from "../views/RunDetailView";
 import { ArtifactWorkspaceRedirectView } from "../views/ArtifactWorkspaceRedirectView";
 import { SessionWorkspaceRedirectView } from "../views/SessionWorkspaceRedirectView";
 import { runWorkspaceStorageKey } from "../lib/run-workspace-storage";
-import { EventSourceStub } from "./run-pane-fixtures";
+import { EventSourceStub, json, snapshotOf } from "./run-pane-fixtures";
+import { useStore } from "../../state/store";
 import { invalidateCachedRunUnits } from "../client";
 import sample from "../__fixtures__/v2-adapter-sample.json";
 import type { ArtifactId, Sid } from "../../lib/ids";
-import type { RunDetail } from "../run-types";
-import { GATES, RUN, SESSIONS } from "./run-workspace-fixtures";
+import { cohortUnits } from "../__fixtures__/read-models";
+import { BUILD_ARTIFACT, BUILD_ARTIFACT_ID, type FailedRead, makeWorkspaceClient, makeWorkspaceFetch, PLAN_ARTIFACT_ID, RUN, UNITS, UPDATED_UNITS } from "./run-workspace-fixtures";
 
-// Pane-host wiring only. kbbl's frontend convention keeps tests on lib/ logic;
-// what lands here is the handful of behaviours no transform can cover — that a
-// sidebar click changes the pane instead of navigating, and that restore and
-// persistence are actually wired to the model.
-
-type FetchHandler = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-
-let failedRead: "sessions" | "gates" | null = null;
-function wrap(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  for (const run of [RUN, { ...RUN, id: "run-2" }]) {
-    client.setQueryData(["oakridge", "run", run.id], run);
-    if (failedRead !== "sessions") client.setQueryData(["oakridge", "run", run.id, "sessions"], SESSIONS);
-    if (failedRead !== "gates") client.setQueryData(["oakridge", "run", run.id, "gates"], GATES);
-  }
-  client.setQueryData(["oakridge", "artifact", "art-plan"], { id: "art-plan", run_id: "run-1", type_id: "planning.plan", revisions: [] });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+let failedRead: FailedRead = null;
+function wrap(ui: ReactElement, seedUnits = true) {
+  const client = makeWorkspaceClient(failedRead, seedUnits);
+  return { client, ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>) };
 }
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+function failRead(read: NonNullable<FailedRead>) {
+  failedRead = read;
+  const fallback = makeWorkspaceFetch();
+  vi.mocked(fetch).mockImplementation((input) => String(input).includes("/units?")
+    ? Promise.resolve(json({ error: "backend unavailable" }, 500)) : fallback(input));
+}
 
-const makeFetch = (run: RunDetail = RUN): FetchHandler =>
-  vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("/gates")) return json(GATES);
-    if (url.includes("/sessions")) return json(SESSIONS);
-    if (url.includes("/runs/")) return json(run);
-    return json([]);
-  });
-
-/** Every read answers except the one named, which 500s the way a down backend does. */
-const makeFetchWithout = (failingPath: string): FetchHandler => {
-  failedRead = failingPath === "/sessions" ? "sessions" : "gates";
-  return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("/units?")) return json({ error: "backend unavailable" }, 500);
-    if (url.includes("/gates")) return json(GATES);
-    if (url.includes("/sessions")) return json(SESSIONS);
-    if (url.includes("/runs/")) return json(RUN);
-    return json([]);
-  });
-};
-
-const renderWorkspace = (runId = "run-1") =>
-  wrap(<RunDetailView runId={runId} routePane={null} onBack={() => {}} />);
+const renderWorkspace = (runId = RUN.id, seedUnits = true) =>
+  wrap(<RunDetailView runId={runId} routePane={null} onBack={() => {}} />, seedUnits);
 
 beforeEach(() => {
   failedRead = null;
-  vi.spyOn(globalThis, "fetch").mockImplementation(makeFetch());
+  vi.spyOn(globalThis, "fetch").mockImplementation(makeWorkspaceFetch());
   localStorage.clear();
-  // The redirect cases write the hash; reset it so no test inherits another's URL.
   history.replaceState(null, "", window.location.pathname);
 });
 
 afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  useStore.setState(useStore.getInitialState());
   vi.restoreAllMocks();
   invalidateCachedRunUnits(null);
   failedRead = null;
@@ -80,9 +53,7 @@ describe("the run route", () => {
   it("renders the identity header, the sidebar and the overview pane", async () => {
     renderWorkspace();
 
-    expect((await screen.findByTestId("or-run-identity-title")).textContent).toBe(
-      "Ship the run command center",
-    );
+    expect((await screen.findByTestId("or-run-identity-title")).textContent).toBe("Ship the run command center");
     expect(screen.getByTestId("or-run-identity-status").textContent).toBe("parked");
     expect(screen.getByTestId("or-run-identity-parked").textContent).toBe("2 parked");
     expect(screen.getByTestId("or-sidebar-sessions")).toBeTruthy();
@@ -104,26 +75,22 @@ describe("the run route", () => {
   it("lists every session of the run with its state and attempt label", async () => {
     renderWorkspace();
 
-    await screen.findByTestId("or-sidebar-sessions");
-    expect(screen.getAllByTestId("or-sidebar-session-state").map((el) => el.textContent)).toEqual([
-      "abandoned",
-      "started",
-    ]);
-    expect(
-      screen.getAllByTestId("or-sidebar-session-attempt").map((el) => el.textContent),
-    ).toEqual(["attempt 1 of 2", "attempt 2 of 2"]);
-    // Only the current attempt is the unit, and only the unit can owe a decision.
-    expect(screen.getAllByTestId("or-sidebar-session-superseded")).toHaveLength(1);
-    expect(screen.getAllByTestId("or-sidebar-session-current")).toHaveLength(1);
-    expect(screen.getAllByTestId("or-sidebar-session-action-required")).toHaveLength(1);
+    const [plan, build] = (await screen.findAllByTestId("or-sidebar-unit-group")).map((group) => within(group));
+    expect(plan.getByTestId("or-sidebar-unit-heading").textContent).toBe("plan");
+    expect(plan.getByTestId("or-sidebar-session-state").textContent).toBe("succeeded");
+    expect(build.getByTestId("or-sidebar-unit-heading").textContent).toBe("build · c1");
+    expect(build.getAllByTestId("or-sidebar-session-state").map((el) => el.textContent)).toEqual(["failed", "Builder working"]);
+    expect(build.getAllByTestId("or-sidebar-session-attempt").map((el) => el.textContent)).toEqual(["attempt 1 of 2", "attempt 2 of 2"]);
+    expect(build.getAllByTestId("or-sidebar-session-superseded")).toHaveLength(1);
+    expect(build.getAllByTestId("or-sidebar-session-current")).toHaveLength(1);
+    expect(build.getAllByTestId("or-sidebar-session-action-required")).toHaveLength(1);
   });
 });
 
 describe("opening a pane from the sidebar", () => {
   it("shows recorded operator actions only in their workspace pane", async () => {
     const history = "The change was already applied.";
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    client.setQueryData(["oakridge", "run", RUN.id], RUN);
+    const client = makeWorkspaceClient();
     client.setQueryData(["oakridge", "run", RUN.id, "activity"], { events: [], dispositions: [{
       decision_id: "decision", kind: "proposal_rejected", reason: history, actor: "operator", created_at: "2026-10-01T09:00:00Z",
     }] });
@@ -142,7 +109,7 @@ describe("opening a pane from the sidebar", () => {
     expect(screen.getAllByTestId("or-sidebar-artifact")).toHaveLength(2);
 
     fireEvent.change(filter, { target: { value: "record" } });
-    expect(screen.getAllByTestId("or-sidebar-artifact").map((row) => row.getAttribute("data-artifact-id"))).toEqual(["art-build"]);
+    expect(screen.getAllByTestId("or-sidebar-artifact").map((row) => row.getAttribute("data-artifact-id"))).toEqual([BUILD_ARTIFACT_ID]);
 
     fireEvent.change(filter, { target: { value: "all" } });
     expect(screen.getAllByTestId("or-sidebar-artifact")).toHaveLength(2);
@@ -224,26 +191,16 @@ describe("twin view", () => {
 
 describe("legacy deep links converge on the workspace URL", () => {
   it("resolves an artifact to its run and replaces the hash", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      json({ id: "art-plan", run_id: "run-1", type_id: "planning.plan", revisions: [] }),
-    );
+    wrap(<ArtifactWorkspaceRedirectView artifactId={PLAN_ARTIFACT_ID as ArtifactId} onBack={() => {}} />);
 
-    wrap(<ArtifactWorkspaceRedirectView artifactId={"art-plan" as ArtifactId} onBack={() => {}} />);
-
-    await waitFor(() =>
-      expect(window.location.hash).toBe("#oakridge/run/run-1/artifact/art-plan"),
-    );
+    await waitFor(() => expect(window.location.hash).toBe(`#oakridge/run/run-1/artifact/${encodeURIComponent(PLAN_ARTIFACT_ID)}`));
   });
 
   it("resolves a session to its run and replaces the hash", async () => {
-    const source = sample.units.find((unit) => unit.attempts.some((attempt) => attempt.kbbl_session_id));
-    if (!source) throw new Error("captured fixture lacks a session attempt");
-    const unit = { ...source, run_id: "run-1", attempts: source.attempts.map((attempt) =>
-      attempt.kbbl_session_id ? { ...attempt, kbbl_session_id: "sid-c1" } : attempt) };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes("/api/runs?")) return json({ items: [{ ...sample.run, run_id: "run-1" }], next_cursor: null });
-      if (url.includes("/units?")) return json([unit]);
+      if (url.includes("/units?")) return json(UNITS);
       throw new Error(`unexpected v2 request ${url}`);
     });
 
@@ -272,7 +229,7 @@ describe("legacy deep links converge on the workspace URL", () => {
 
 describe("a read the workspace cannot complete", () => {
   it("opens the run anyway when the sessions read fails", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/sessions"));
+    failRead("sessions");
 
     renderWorkspace();
 
@@ -281,7 +238,7 @@ describe("a read the workspace cannot complete", () => {
   });
 
   it("says the gate status is unavailable instead of that no gate is open", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/gates"));
+    failRead("gates");
 
     renderWorkspace();
 
@@ -291,7 +248,7 @@ describe("a read the workspace cannot complete", () => {
   });
 
   it("marks the sidebar's action state unknown rather than dropping the markers silently", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/gates"));
+    failRead("gates");
 
     renderWorkspace();
 
@@ -300,7 +257,7 @@ describe("a read the workspace cannot complete", () => {
   });
 
   it("says the session list is unavailable rather than that the run has none", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/sessions"));
+    failRead("sessions");
 
     renderWorkspace();
 
@@ -309,7 +266,7 @@ describe("a read the workspace cannot complete", () => {
   });
 
   it("says the overview cannot tell what is executing, rather than that nothing is", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/sessions"));
+    failRead("sessions");
 
     renderWorkspace();
 
@@ -318,13 +275,10 @@ describe("a read the workspace cannot complete", () => {
   });
 
   it("does not let an intact gate list claim nothing is waiting on a decision", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/sessions"));
+    failRead("sessions");
 
     renderWorkspace();
 
-    // The two sections would otherwise contradict each other on screen: the gate
-    // read landed, so "Active gates" lists an open gate, while "Awaiting you"
-    // derives from the attempt list and reports the run as settled.
     expect(await screen.findByTestId("or-overview-gate")).toBeTruthy();
     expect(screen.getByTestId("or-overview-awaiting-sessions-unavailable")).toBeTruthy();
     expect(screen.queryByTestId("or-overview-no-awaiting")).toBeNull();
@@ -337,40 +291,20 @@ describe("a read the workspace cannot complete", () => {
     );
     vi.stubGlobal("EventSource", EventSourceStub);
     let sessionsAnswer = false;
-    const source = sample.units.find((unit) => unit.attempts.some((attempt) => attempt.kbbl_session_id));
-    if (!source) throw new Error("captured fixture lacks a session attempt");
-    const recoveredUnit = { ...source, run_id: "run-1", attempts: source.attempts.map((attempt) =>
-      attempt.kbbl_session_id ? { ...attempt, kbbl_session_id: "sid-c1" } : attempt) };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/units?")) return sessionsAnswer ? json([recoveredUnit]) : json({ error: "backend unavailable" }, 500);
+      if (url.includes("/units?")) return sessionsAnswer ? json(UNITS) : json({ error: "backend unavailable" }, 500);
       return json([]);
     });
 
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    client.setQueryData(["oakridge", "run", "run-1"], RUN);
-    client.setQueryData(["oakridge", "run", "run-1", "gates"], GATES);
-    render(
-      <QueryClientProvider client={client}>
-        <RunDetailView runId="run-1" routePane={null} onBack={() => {}} />
-      </QueryClientProvider>,
-    );
-
-    // Blind, restore keeps the pane — it has nothing to disprove it with.
-    await waitFor(() => expect(screen.getByTestId("or-run-pane-primary")).toBeTruthy());
-    expect(screen.getByTestId("or-run-pane-primary").getAttribute("aria-label")).toBe(
-      "Session pane",
-    );
+    failedRead = "sessions";
+    const { client } = renderWorkspace();
+    expect((await screen.findByTestId("or-run-pane-primary")).getAttribute("aria-label")).toBe("Session pane");
 
     sessionsAnswer = true;
     await client.refetchQueries({ queryKey: ["oakridge", "run", "run-1", "sessions"] });
 
-    // The restore effect cannot revisit this — `state` is set, so it returns at
-    // the first guard — which makes the recovered read the only pass that will
-    // ever get to find out the run does not contain `sid-gone`.
     await waitFor(() => expect(screen.getByTestId("or-run-overview")).toBeTruthy());
-    // Validation prunes the stored arrangement and the persist effect rewrites it,
-    // which can land a tick after the overview renders: wait for the rewrite.
     await waitFor(() => expect(localStorage.getItem(runWorkspaceStorageKey("run-1"))).not.toContain("sid-gone"));
   });
 
@@ -380,20 +314,12 @@ describe("a read the workspace cannot complete", () => {
       secondary: null,
     });
     localStorage.setItem(runWorkspaceStorageKey("run-1"), stored);
-    // Restoring a session pane mounts the real session body, which opens a
-    // stream jsdom has no EventSource for.
     vi.stubGlobal("EventSource", EventSourceStub);
-    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetchWithout("/sessions"));
+    failRead("sessions");
 
     renderWorkspace();
 
-    // Read as an empty list, the failed read makes this pane unresolvable and
-    // the prune that follows outlives the outage — the operator's arrangement
-    // is gone for good once the next poll succeeds.
-    await waitFor(() => expect(screen.getByTestId("or-run-pane-primary")).toBeTruthy());
-    expect(screen.getByTestId("or-run-pane-primary").getAttribute("aria-label")).toBe(
-      "Session pane",
-    );
+    expect((await screen.findByTestId("or-run-pane-primary")).getAttribute("aria-label")).toBe("Session pane");
     expect(localStorage.getItem(runWorkspaceStorageKey("run-1"))).toContain("sid-c1-prior");
   });
 });
@@ -402,9 +328,7 @@ describe("restoring an arrangement", () => {
   it("persists the arrangement so a reload brings the panes back", async () => {
     const first = renderWorkspace();
     fireEvent.click(await screen.findByTestId("or-sidebar-pane-list-twin"));
-    await waitFor(() =>
-      expect(localStorage.getItem(runWorkspaceStorageKey("run-1"))).toContain("list"),
-    );
+    await waitFor(() => expect(localStorage.getItem(runWorkspaceStorageKey("run-1"))).toContain("list"));
     first.unmount();
 
     renderWorkspace();
@@ -439,3 +363,77 @@ describe("restoring an arrangement", () => {
 
 // Workspace fixtures isolate the separately tested usage query.
 vi.mock("../hooks/useRunUsage", () => ({ useRunUsage: () => ({ isPending: true, isError: false }) }));
+
+describe("sidebar unit updates", () => {
+  it("refreshes the handoff, workflow state and latest artifact from one units update", async () => {
+    const { client } = renderWorkspace();
+    const build = within((await screen.findAllByTestId("or-sidebar-unit-group"))[1]);
+    const artifact = within(screen.getAllByTestId("or-sidebar-artifact")[1]);
+    client.setQueryData(["oakridge", "run", RUN.id, "units"], UPDATED_UNITS);
+
+    expect(await build.findByText("Awaiting your decision on build_result")).toBeTruthy();
+    expect(build.getAllByTestId("or-sidebar-session-state").map((el) => el.textContent)).toEqual(["failed", "succeeded"]);
+    expect(artifact.getByText("v3")).toBeTruthy();
+    expect(artifact.getByTestId("or-sidebar-artifact-state").textContent).toBe("in review");
+  });
+
+  it("polls the shared units path after ten seconds without requesting per-artifact data", async () => {
+    vi.useFakeTimers();
+    let currentUnits = UNITS;
+    const fetchSpy = vi.mocked(fetch).mockImplementation(makeWorkspaceFetch(() => currentUnits));
+    renderWorkspace(RUN.id, false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    const unitReads = () => fetchSpy.mock.calls.filter(([url]) => String(url).includes("/units?"));
+    expect(unitReads()).toHaveLength(1);
+    currentUnits = cohortUnits(["a", "b", "c"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+    expect(unitReads()).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(unitReads()).toHaveLength(2);
+    expect(screen.getAllByTestId("or-sidebar-unit-heading").map((heading) => heading.textContent))
+      .toEqual(["cohort · a", "cohort · b", "cohort · c"]);
+    // The overview pane also reads per-unit histories.
+    const runReads = /\/runs\/run-1(?:\/units(?:\?|$|\/[^/]+\/history\?)|\/gates$|\/sessions$|$)/;
+    expect(fetchSpy.mock.calls.map(([url]) => String(url)).filter((url) => !runReads.test(url))).toEqual([]);
+  });
+
+  it("scenario (g) keeps the latest artifact badge when the pane views an earlier revision", async () => {
+    const { client } = renderWorkspace();
+    client.setQueryData(["oakridge", "artifact", BUILD_ARTIFACT_ID], BUILD_ARTIFACT);
+    const row = (await screen.findAllByTestId("or-sidebar-artifact"))[1];
+    expect(row.getAttribute("data-artifact-id")).toBe(BUILD_ARTIFACT_ID);
+    fireEvent.click(row);
+    fireEvent.click(await screen.findByTestId("or-rev-tab-0"));
+    expect(screen.getByTestId("or-revision-status").textContent).toBe("rejected");
+    expect(within(row).getByText("v2")).toBeTruthy();
+    expect(within(row).getByTestId("or-sidebar-artifact-state").textContent).toBe("draft");
+  });
+
+  it("opens and marks a session in primary and a second session via its twin button", async () => {
+    vi.stubGlobal("EventSource", EventSourceStub);
+    renderWorkspace();
+    const [, build] = (await screen.findAllByTestId("or-sidebar-unit-group")).map((group) => within(group));
+    const [prior, current] = build.getAllByTestId("or-sidebar-session");
+    fireEvent.click(current);
+    expect(current.getAttribute("data-pane-selection")).toBe("primary");
+    fireEvent.click(build.getAllByTestId("or-sidebar-session-twin")[0]);
+    expect(prior.getAttribute("data-pane-selection")).toBe("secondary");
+    expect(within(screen.getByTestId("or-run-pane-secondary")).getByTestId("or-run-pane-session").getAttribute("data-session-id")).toBe("sid-c1-prior");
+  });
+
+  it("hides ended sessions across groups and keeps their artifacts and headings", async () => {
+    useStore.getState().applySnapshot(["sid-plan", "sid-c1"].map((sid) => ({
+      ...snapshotOf(sid), status: "ended", workflow: { runId: RUN.id, unitId: sid, worker: "builder" },
+    })));
+    renderWorkspace();
+    const button = await screen.findByTestId("or-sidebar-hide-ended");
+    expect(screen.getAllByTestId("or-sidebar-session-status").map((status) => status.textContent)).toEqual(["ended", "ended"]);
+    expect(screen.getAllByTestId("or-sidebar-artifact-state").map((state) => state.textContent)).toEqual(["approved", "draft"]);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryAllByTestId("or-sidebar-session")).toHaveLength(0));
+    expect(screen.getAllByTestId("or-sidebar-unit-heading")).toHaveLength(2);
+    expect(screen.getByText("(2 archived)")).toBeTruthy();
+  });
+});

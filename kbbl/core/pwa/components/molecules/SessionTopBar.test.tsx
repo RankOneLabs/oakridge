@@ -34,3 +34,37 @@ it("separates pane role stage and truncated branch while retaining the full titl
   expect(screen.getByTestId("session-branch").classList.contains("truncate")).toBe(true);
   expect(screen.getByTestId("session-branch").title).toBe(branch);
 });
+
+it("shows context and cost as separate measurements", () => {
+  render(<SessionTopBar sid="S" snapshot={snapshot} streamStatus="connected" inboxStatus="stale"
+    usage={{ used: 1200, size: 100_000, cost: { amount: 0.42, currency: "USD" } }}
+    chrome={{ kind: "pane", stage: null }} />);
+
+  const context = screen.getByTestId("session-context-usage");
+  const cost = screen.getByTestId("session-cost");
+  expect(context.textContent).toBe("context 1k tokens/100k tokens");
+  expect(context.title).toBe("context used");
+  expect(context.nextElementSibling).toBe(cost);
+  expect(cost.textContent).toBe("cost 0.42 USD");
+});
+
+it.each([
+  { name: "no usage", usage: null },
+  { name: "no reported measurements", usage: { used: null, size: 100_000, cost: null } },
+])("omits context and cost with $name", ({ usage }) => {
+  const { container } = render(<SessionTopBar sid="S" snapshot={snapshot} streamStatus="connected" inboxStatus="stale"
+    usage={usage} chrome={{ kind: "pane", stage: null }} />);
+
+  expect(screen.queryByTestId("session-context-usage")).toBeNull();
+  expect(screen.queryByTestId("session-cost")).toBeNull();
+  expect(container.textContent).not.toMatch(/0|—|n\/a/);
+});
+
+it("shows a reported cost without context usage", () => {
+  render(<SessionTopBar sid="S" snapshot={snapshot} streamStatus="connected" inboxStatus="stale"
+    usage={{ used: null, size: 100_000, cost: { amount: 0.42, currency: "USD" } }}
+    chrome={{ kind: "pane", stage: null }} />);
+
+  expect(screen.queryByTestId("session-context-usage")).toBeNull();
+  expect(screen.getByTestId("session-cost").textContent).toBe("cost 0.42 USD");
+});

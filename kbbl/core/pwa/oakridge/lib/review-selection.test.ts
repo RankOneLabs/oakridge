@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { ArtifactRevision } from "../artifact-types";
 import { compositeId } from "../adapters/core";
 import { supportQuestion } from "../__fixtures__/grading";
-import { selectArtifactRevision, selectItemQuestion } from "./review-selection";
+import { selectArtifactRevision, selectItemQuestion, selectRevisionLabel, selectRevisionNavigationKind } from "./review-selection";
 
 const earlier: ArtifactRevision = { id: compositeId({ kind: "artifact", runId: "run", unitId: "unit", name: "artifact:earlier" }), status: "draft", created_at: "2026-01-01", body: { summary: "Earlier" }, validation: null };
 const latest: ArtifactRevision = { ...earlier, id: compositeId({ kind: "artifact", runId: "run", unitId: "unit", name: "artifact:latest" }), body: { summary: "Latest" } };
@@ -21,6 +21,22 @@ test("an explicit artifact tab overrides the pin and clamps after history change
 });
 test("an artifact with no revisions has no selection", () => {
   expect(selectArtifactRevision({ revisions: [], selected_index: null })).toBeNull();
+});
+
+test.each([
+  [0, "none"],
+  [1, "none"],
+  [2, "tabs"],
+  [4, "tabs"],
+  [5, "dropdown"],
+  [9, "dropdown"],
+])("uses %i revisions to select %s navigation", (count, kind) => {
+  expect(selectRevisionNavigationKind(count)).toBe(kind);
+});
+
+test("marks only the latest revision in its label", () => {
+  expect(selectRevisionLabel({ index: 0, count: 2 })).toBe("v1");
+  expect(selectRevisionLabel({ index: 1, count: 2 })).toBe("v2 (latest)");
 });
 
 const first = supportQuestion();

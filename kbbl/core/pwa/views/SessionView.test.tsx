@@ -48,6 +48,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("shows the current context measurement once, beside a separate cost", () => {
+  getSessionTranscriptStore(sid).setState({
+    session_state: {
+      ...EMPTY_SESSION_LIVE_STATE,
+      usage: { used: 1200, size: 100_000, cost: { amount: 0.42, currency: "USD" } },
+    },
+  });
+  renderView(sid);
+
+  const contextMeasurements = screen.getAllByText("1k tokens/100k tokens", { exact: false });
+  expect(contextMeasurements).toHaveLength(1);
+  const topBar = contextMeasurements[0].closest(".top-bar");
+  expect(topBar).toBeTruthy();
+  const cost = screen.getByTestId("session-cost");
+  expect(cost.textContent).toBe("cost 0.42 USD");
+  expect(cost.closest(".top-bar")).toBe(topBar);
+  expect(screen.getByText(sid.slice(0, 8)).closest(".top-bar")).toBe(topBar);
+  expect(screen.getByTestId("session-connection-indicator").closest(".top-bar")).toBe(topBar);
+  expect(screen.getByRole("region", { name: "Agent status" })).toBeTruthy();
+});
+
+it("shows no context or cost before a measurement arrives", () => {
+  getSessionTranscriptStore(sid).setState({ session_state: EMPTY_SESSION_LIVE_STATE });
+  renderView(sid);
+
+  expect(screen.queryByTestId("session-context-usage")).toBeNull();
+  expect(screen.queryByTestId("session-cost")).toBeNull();
+  expect(screen.queryByText(/tokens/i)).toBeNull();
+});
+
 it("mounts the conversation only when expanded and restores the preference for the same session", () => {
   const { container, unmount } = renderView(sid);
   const panel = screen.getByRole("region", { name: "Agent status" });
