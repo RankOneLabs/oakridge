@@ -201,6 +201,14 @@ describe("sidebar artifacts", () => {
     expect(selectReviewStateLabel(row.review_state)).toBe(state);
   });
 
+  it("recognizes approval of an assessment through a decision on its subject", () => {
+    const assessment = handoffArtifact({ unit, artifact_key: "assessment", number: 2, kind: "record" });
+    const [row] = selectSidebarArtifactRows([{ ...unit, artifacts: [assessment],
+      recorded_decisions: [{ ...decision, approved_assessment_revision_id: "assessment:2" }],
+    }]);
+    expect(row.review_state).toBe("approved");
+  });
+
   it("excludes hidden artifacts, unreleased artifacts, and artifacts in unstaged units", () => {
     expect(selectSidebarArtifactRows([
       { ...unit, stage: null, artifacts: [artifact] },

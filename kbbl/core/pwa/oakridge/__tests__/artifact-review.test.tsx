@@ -361,12 +361,18 @@ describe("assessment feedback loop", () => {
     fireEvent.click(assessmentButton("Accept"));
     expect(await postBody(decisionPath)).toEqual({ decision: "accept", target: "assessment:1", assessed_revision: "build:1", dispositions: [disposition] });
   });
-  it.each(["new proposal", "returned proposal", "operator item"] as const)("authorizes and dispatches a %s", async (scenario) => {
+  it.each(["new proposal", "returned proposal", "operator item", "proposal with a registered viewer"] as const)("authorizes and dispatches a %s", async (scenario) => {
     const operator = scenario === "operator item";
     const definition = operator ? directCorrection : dispatchFeedback;
-    const { postBody } = renderAssessment(dispatchFixture(scenario));
+    const fixture = dispatchFixture(scenario === "proposal with a registered viewer" ? "new proposal" : scenario);
+    if (scenario === "proposal with a registered viewer") {
+      const revision = { ...assessmentRevision(2), body: pullRequestArtifact.revisions[0].body };
+      fixture.artifact = { ...assessmentArtifact([revision]), component_id: "pull_request", schema: "pr_body", link_field: "pr_url" };
+    }
+    const { postBody } = renderAssessment(fixture);
+    if (scenario === "proposal with a registered viewer") expect(await screen.findByTestId("or-pr-summary-viewer")).toBeTruthy();
     await screen.findByTestId("or-assessment-item");
-    if (scenario === "new proposal") editAssessment("Disposition", "dispatch");
+    if (scenario === "new proposal" || scenario === "proposal with a registered viewer") editAssessment("Disposition", "dispatch");
     editAssessment("Instruction", " Update the text ");
     fireEvent.click(screen.getByRole("checkbox", { name: "Builder" }));
     fireEvent.click(assessmentButton("Authorize dispatch"));

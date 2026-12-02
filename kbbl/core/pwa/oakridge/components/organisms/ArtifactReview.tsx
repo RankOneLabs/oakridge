@@ -21,7 +21,7 @@ import { useAtomEdit } from "../../hooks/useAtomEdit";
 import { useArtifactBody } from "../../hooks/useArtifactBody";
 import { selectFindingSelections } from "../../lib/grading";
 import { settleEdit } from "../../lib/edit-outcome";
-import { selectArtifactViewer, selectViewerItemPaths } from "../../artifactRegistry";
+import { selectArtifactViewer, selectViewerItemPaths, type ViewerProps } from "../../artifactRegistry";
 import { ReviewItemsChecklist } from "../molecules/ReviewItemsChecklist";
 import type { ObservationItemAddress } from "../../grading-contracts/grading/item-reads";
 import { ThreadSidebar } from "../molecules/ThreadSidebar";
@@ -173,42 +173,37 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
     renderShowAll: (selections: readonly ObservationItemAddress[]) => <ShowAutomaticGrades selections={selections} />,
   } : undefined;
   const assessmentInput = revision ? selectAssessmentViewerInput({ artifact, revision }) : null;
-  const hasAssessmentViewer = assessmentInput?.has_assessment_operations || (adjudicationGate && isLatestRevision);
-  const EffectiveViewer = Viewer ?? (hasAssessmentViewer ? CurrentAssessmentReview : null);
+  const showsAssessment = Viewer === CurrentAssessmentReview || assessmentInput?.has_assessment_operations === true
+    || (isLatestRevision && adjudicationGate !== null);
+  const viewerProps: ViewerProps | null = revision ? {
+    assessment: assessmentInput ?? undefined,
+    linkField: artifact.link_field,
+    renderEditableText: (props) => <EditableBriefText {...props} />,
+    body: revision.body,
+    context: revision.context ?? artifact.context,
+    descriptor: artifact.review,
+    source: { run_id: artifact.run_id, revision_id: revision.id, label: artifact.label ?? null, producing_stage: artifact.producing_stage,
+      as_of: revision.created_at,
+      producing_attempt_inputs: revision.producing_attempt_inputs === undefined ? artifact.producing_attempt_inputs : revision.producing_attempt_inputs },
+    edit: caps?.atom_editable ? {
+      enabled: isLatestRevision,
+      isPending: atomEdit.isPending || bodyEdit.isPending,
+      onEdit: (anchor, previousValue, newValue) => settleEdit(atomEdit.mutateAsync({
+        anchor, prev_value: previousValue, new_value: newValue, author: "operator",
+      })),
+      onSubmitBody: (_previousBody, nextBody) => settleEdit(bodyEdit.mutateAsync(nextBody)),
+    } : undefined,
+    gate: isLatestRevision ? adjudicationGate ?? artifactGate ?? undefined : undefined,
+    onOpenItem, onOpenTask, itemGrading: grading,
+  } : null;
+  const bodyViewer = Viewer && Viewer !== CurrentAssessmentReview && viewerProps ? <Viewer {...viewerProps} /> : null;
+  const renderedViewer = viewerProps && showsAssessment
+    ? <CurrentAssessmentReview {...viewerProps}>{bodyViewer}</CurrentAssessmentReview> : bodyViewer;
   const receivedContext = revision?.received_context ?? artifact.received_context;
   const artifactContent = revision ? (
         <section className="or-artifact-detail__revision">
           {receivedContext && <ReceivedContextPanel context={receivedContext} />}
-          {EffectiveViewer ? (
-            <EffectiveViewer
-              assessment={assessmentInput ?? undefined}
-              linkField={artifact.link_field}
-              renderEditableText={(props) => <EditableBriefText {...props} />}
-              body={revision.body}
-              context={revision.context ?? artifact.context}
-              descriptor={artifact.review}
-              source={{ run_id: artifact.run_id, revision_id: revision.id, label: artifact.label ?? null, producing_stage: artifact.producing_stage,
-                as_of: revision.created_at,
-                producing_attempt_inputs: revision.producing_attempt_inputs === undefined ? artifact.producing_attempt_inputs : revision.producing_attempt_inputs }}
-              edit={caps?.atom_editable ? {
-                enabled: isLatestRevision,
-                isPending: atomEdit.isPending || bodyEdit.isPending,
-                onEdit: (anchor, previousValue, newValue) => settleEdit(atomEdit.mutateAsync({
-                  anchor,
-                  prev_value: previousValue,
-                  new_value: newValue,
-                  author: "operator",
-                })),
-                onSubmitBody: (_previousBody, nextBody) => settleEdit(bodyEdit.mutateAsync(nextBody)),
-              } : undefined}
-              gate={isLatestRevision ? adjudicationGate ?? artifactGate ?? undefined : undefined}
-              onOpenItem={onOpenItem}
-              onOpenTask={onOpenTask}
-              itemGrading={grading}
-            />
-          ) : (
-            <ArtifactJsonRevisionPanel revision={revision} descriptor={artifact.review} />
-          )}
+          {renderedViewer ?? <ArtifactJsonRevisionPanel revision={revision} descriptor={artifact.review} />}
         </section>
       ) : <FeedbackMessage>{revisionId ? `Recorded revision ${revisionId} is unavailable.` : "No revisions."}</FeedbackMessage>;
 
@@ -256,7 +251,7 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
       descriptor={artifact.review ?? null}
       header={header}
       artifact={artifactContent}
-      structuredArtifact={EffectiveViewer && revision ? <ArtifactJsonRevisionPanel revision={revision} structured itemGrading={grading} selections={selectFindingSelections({ revision_id: revision.id }, selectViewerItemPaths(EffectiveViewer, revision.body))} /> : undefined}
+      structuredArtifact={renderedViewer && revision ? <ArtifactJsonRevisionPanel revision={revision} structured itemGrading={grading} selections={selectFindingSelections({ revision_id: revision.id }, Viewer ? selectViewerItemPaths(Viewer, revision.body) : [])} /> : undefined}
       reviewItems={reviewItemsContent}
       threads={threadsContent}
       gateActions={gateActions}

@@ -7,8 +7,8 @@ import { decideAssessment } from "../../client-assessment";
 import { invalidateCachedRunUnits } from "../../client-units";
 import { invalidateAssessmentReads } from "../../hooks/useAssessmentHistory";
 import { useAssessmentStatus } from "../../hooks/useAssessmentStatus";
-import { assessmentMutationKey, EMPTY_DRAFT, selectAssessmentAddress, selectAssessmentFinalDecisions,
-  selectDecisionDispositions, selectDraftDispositions, selectIsCurrentAssessmentRevision } from "../../lib/assessment-review";
+import { assessmentMutationKey, EMPTY_DRAFT, selectAssessmentDecisionContext, selectAssessmentFinalDecisions,
+  selectDecisionDispositions, selectDraftDispositions } from "../../lib/assessment-review";
 import { assessmentDraftKey, selectAssessmentDraft, useAssessmentDrafts } from "../../state/assessmentDrafts";
 import { GateDecisionActions } from "./GateDecisionActions";
 
@@ -26,11 +26,9 @@ interface AssessmentDecisionRegionProps {
 }
 
 export function AssessmentDecisionRegion({ gate, input, run_id, revision_id, plain }: AssessmentDecisionRegionProps) {
-  const address = input ? selectAssessmentAddress(input, run_id) : null;
-  const is_adjudicating = gate.requires_adjudication === true && gate.assessment_revision_id === revision_id;
-  const query = useAssessmentStatus(address, is_adjudicating);
-  const status = query.data;
-  const key = address && status ? assessmentDraftKey(address, status.assessment_revision) : null;
+  const { address, presentation } = useAssessmentStatus({ input, run_id, revision_id, gate });
+  const decision = selectAssessmentDecisionContext({ presentation, address, review: gate.gate_step, subject: input?.subject ?? null });
+  const key = decision ? assessmentDraftKey(decision.address, decision.status.assessment_revision) : null;
   const draft = useAssessmentDrafts((state) => key ? selectAssessmentDraft(state, key) : EMPTY_DRAFT);
   const queryClient = useQueryClient();
   const mutationKey = address ? assessmentMutationKey(address) : undefined;
@@ -43,11 +41,9 @@ export function AssessmentDecisionRegion({ gate, input, run_id, revision_id, pla
       invalidateAssessmentReads(queryClient, address);
     },
   });
-  const review = gate.gate_step;
-  const subject = input?.subject ?? null;
-  const decisions = address && status && !query.isError && is_adjudicating && review !== null && subject !== null
-    && status.approval.kind === "pending" && selectIsCurrentAssessmentRevision({ address, status, revision_id })
+  const decisions = decision
     ? selectAssessmentFinalDecisions({ gate, includes_plain: false }).flatMap(({ definition }) => {
+      const { address, review, subject, status } = decision;
       const submit = definition.submit;
       if (submit.kind !== "review") return [];
       const is_withheld = definition.is_available === false;

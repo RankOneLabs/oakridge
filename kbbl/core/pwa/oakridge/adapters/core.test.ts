@@ -138,6 +138,7 @@ describe("v2 development adapters", () => {
     const dispatch = recordedDecision({ decision: "request_build_changes", target_revision_id: "build:1", effect_target_revision_id: "build:1" });
     const unit = withUnitFields(cohort, { recorded_decisions: [targeted, dispatch, assessmentApproval, unrelatedDecision] });
     const result = revisionToArtifact(artifact, unit);
+    if (has_assessment_operations) expect(result.ok && result.value.revisions.map(({ status }) => status)).toEqual(["rejected", "approved"]);
     expect(result.ok && result.value.assessment_decisions).toEqual(has_assessment_operations ? [targeted, dispatch, assessmentApproval] : []);
   });
   it("retains the cohort label so assessment revisions can find their brief", () => {

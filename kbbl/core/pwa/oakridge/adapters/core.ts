@@ -75,9 +75,11 @@ export const revisionToArtifact = (artifact: OperatorArtifactDetail, unit: Opera
   if (artifact.run_id !== unit.run_id || artifact.unit_id !== unit.unit_id)
     return fail("revision to artifact", "artifact does not belong to unit");
   const descriptor = artifactType(unit.stage, artifact);
+  // Artifact detail includes direct targets. An assessment approval can target its subject instead.
+  const decisions = artifact.has_assessment_operations ? [...artifact.decisions, ...unit.recorded_decisions] : artifact.decisions;
   const revisions: ArtifactRevision[] = artifact.revisions.map((revision) => ({ id: compositeId({ kind: "artifact", runId: artifact.run_id,
     unitId: artifact.unit_id, name: `${artifact.artifact_key}:${revision.id}` }),
-    status: selectRevisionStatus(revision.id, artifact.decisions),
+    status: selectRevisionStatus(revision.id, decisions),
     context: selectCurrentArtifactContext(unit, revision.attempt_id), received_context: selectRevisionReceivedContext(unit, revision.attempt_id), artifact_schema_version: artifactSchemaVersion(revision), component_id: artifact.view,
     subject_revision_id: revision.subject_id, producing_attempt_inputs: revision.producing_attempt_inputs, body: revision.body, created_at: revision.created_at, validation: null }));
   return ok({ id: compositeId({ kind: "artifact", runId: artifact.run_id, unitId: artifact.unit_id, name: artifact.artifact_key }),

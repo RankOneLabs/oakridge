@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { selectRevisionStatus } from "./revision-status";
 
-const approval = { target_revision_id: "revision", effect: "approve" } as const;
-const rejection = { target_revision_id: "revision", effect: "request_changes" } as const;
+const approval = { target_revision_id: "revision", approved_assessment_revision_id: null, effect: "approve" } as const;
+const rejection = { target_revision_id: "revision", approved_assessment_revision_id: null, effect: "request_changes" } as const;
 
 it("marks a revision with requested changes rejected", () => {
   expect(selectRevisionStatus("revision", [rejection])).toBe("rejected");

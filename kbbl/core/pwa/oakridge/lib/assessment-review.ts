@@ -169,15 +169,43 @@ export type AssessmentPresentation =
   | { readonly kind: "in_progress"; readonly status: OperatorAssessmentRead }
   | { readonly kind: "report"; readonly status: OperatorAssessmentRead };
 
+export interface AssessmentReadInput {
+  readonly input: AssessmentViewerInput | null | undefined;
+  readonly run_id: string | undefined;
+  readonly revision_id: string | undefined;
+  readonly gate: ParkedGate | null | undefined;
+}
+
+export function selectAssessmentReadContext({ input, run_id, revision_id, gate }: AssessmentReadInput) {
+  const address = input && run_id !== undefined ? selectAssessmentAddress(input, run_id) : null;
+  const has_open_adjudication = revision_id !== undefined && gate?.requires_adjudication === true
+    && gate.assessment_revision_id === revision_id;
+  return { address, has_open_adjudication, enabled: address !== null && (input?.has_assessment_operations === true || has_open_adjudication) };
+}
+
+interface AssessmentQueryState {
+  readonly data: OperatorAssessmentRead | undefined;
+  readonly error: Error | null;
+}
+
+export function selectAssessmentStatusRead(enabled: boolean, query: AssessmentQueryState): AssessmentStatusRead {
+  if (!enabled) return { kind: "disabled" };
+  if (query.error) return { kind: "error", message: query.error.message };
+  return query.data ? { kind: "loaded", status: query.data } : { kind: "loading" };
+}
+
 interface PresentationInput {
   readonly read: AssessmentStatusRead;
-  readonly is_current: boolean;
+  readonly address: AssessmentAddress | null;
+  readonly revision_id: string | undefined;
   readonly has_open_adjudication: boolean;
 }
 
-export function selectAssessmentPresentation({ read, is_current, has_open_adjudication }: PresentationInput): AssessmentPresentation {
+export function selectAssessmentPresentation({ read, address, revision_id, has_open_adjudication }: PresentationInput): AssessmentPresentation {
   if (read.kind !== "loaded") return { kind: "body", error: read.kind === "error" ? read.message : null };
-  if (!is_current) return { kind: "superseded" };
+  if (!address || revision_id === undefined || !selectIsCurrentAssessmentRevision({ address, status: read.status, revision_id })) {
+    return { kind: "superseded" };
+  }
   if (has_open_adjudication) return { kind: "active", status: read.status };
   if (read.status.approval.kind === "approved") return { kind: "report", status: read.status };
   return { kind: "in_progress", status: read.status };
@@ -191,6 +219,19 @@ interface CurrentAssessmentRevisionInput {
 
 export function selectIsCurrentAssessmentRevision({ address, status, revision_id }: CurrentAssessmentRevisionInput): boolean {
   return compositeId({ kind: "artifact", runId: address.run, unitId: address.unit, name: `${address.artifact}:${status.assessment_revision}` }) === revision_id;
+}
+
+interface AssessmentDecisionInput {
+  readonly presentation: AssessmentPresentation;
+  readonly address: AssessmentAddress | null;
+  readonly review: string | null;
+  readonly subject: string | null;
+}
+
+export function selectAssessmentDecisionContext({ presentation, address, review, subject }: AssessmentDecisionInput) {
+  if (presentation.kind !== "active" || presentation.status.approval.kind !== "pending"
+    || address === null || review === null || subject === null) return null;
+  return { address, review, subject, status: presentation.status };
 }
 
 interface ViewerInput {

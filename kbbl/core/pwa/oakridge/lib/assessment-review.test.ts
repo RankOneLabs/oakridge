@@ -7,7 +7,7 @@ import type { OperatorFeedbackDisposition } from "../operator-contracts/core-cli
 import type { OperatorAssessmentRead } from "../operator-contracts/projections/assessment-status";
 import { selectAssessmentFeedbackItems, type AssessmentFeedbackItem } from "./assessment-feedback";
 import {
-  EMPTY_DRAFT, EMPTY_ITEM_DRAFT, selectAssessmentFinalDecisions, selectAssessmentPresentation, selectAssessmentSummary,
+  EMPTY_DRAFT, EMPTY_ITEM_DRAFT, selectAssessmentDecisionContext, selectAssessmentReadContext, selectAssessmentStatusRead, selectAssessmentFinalDecisions, selectAssessmentPresentation, selectAssessmentSummary,
   selectAssessmentViewerInput, selectDecisionDispositions, selectDraftDispositions, selectItemActions,
   type AssessmentItemDraft, type AssessmentStatusRead,
 } from "./assessment-review";
@@ -103,19 +103,55 @@ it("only includes the plain actions when asked", () => {
     .toEqual([["adjudication", "Accept"], ["adjudication", "Send feedback to builder"], ["plain", "Request assessment changes"]]);
 });
 
+const revision = assessmentRevision(1);
+const assessment = selectAssessmentViewerInput({ artifact: assessmentArtifact(), revision });
+const readInput = { input: assessment, gate: assessmentGate(), run_id: "run-1", revision_id: revision.id };
+const { address } = selectAssessmentReadContext(readInput);
+
+it("enables reads for assessment operations or an open review of the selected revision", () => {
+  if (!assessment) throw new Error("Expected an assessment address");
+  const input = { ...assessment, has_assessment_operations: false };
+  expect(selectAssessmentReadContext({ ...readInput, input })).toMatchObject({ enabled: true, has_open_adjudication: true });
+  expect(selectAssessmentReadContext({ ...readInput, input, revision_id: assessmentRevision(2).id })).toMatchObject({ enabled: false, has_open_adjudication: false });
+  expect(selectAssessmentReadContext({ ...readInput, gate: null })).toMatchObject({ enabled: true, has_open_adjudication: false });
+  expect(selectAssessmentReadContext({ ...readInput, input: null }).enabled).toBe(false);
+});
+
+it("uses read errors ahead of cached status and suppresses disabled reads", () => {
+  const data = assessmentStatus();
+  const error = new Error("read failed");
+  expect(selectAssessmentStatusRead(false, { data, error })).toEqual({ kind: "disabled" });
+  expect(selectAssessmentStatusRead(true, { data, error })).toEqual({ kind: "error", message: "read failed" });
+  expect(selectAssessmentStatusRead(true, { data: undefined, error: null })).toEqual({ kind: "loading" });
+  expect(selectAssessmentStatusRead(true, { data, error: null })).toEqual({ kind: "loaded", status: data });
+});
+
 it.each([
   [{ kind: "disabled" }, null], [{ kind: "loading" }, null], [{ kind: "error", message: "read failed" }, "read failed"],
 ] as const satisfies readonly (readonly [AssessmentStatusRead, string | null])[])("shows the body for a %j read", (read, error) => {
-  expect(selectAssessmentPresentation({ read, is_current: false, has_open_adjudication: true })).toEqual({ kind: "body", error });
+  expect(selectAssessmentPresentation({ read, address, revision_id: revision.id, has_open_adjudication: true })).toEqual({ kind: "body", error });
 });
 
 it.each([
   [false, true, true, "superseded"], [true, true, true, "active"], [true, false, true, "report"], [true, false, false, "in_progress"],
 ] as const)("selects %s/%s/%s as %s", (is_current, has_open_adjudication, approved, kind) => {
   const status = assessmentStatus(approved ? { approval: { kind: "approved", approval: "decision-2" } } : {});
-  expect(selectAssessmentPresentation({ read: { kind: "loaded", status }, is_current, has_open_adjudication }).kind).toBe(kind);
+  const revision_id = is_current ? revision.id : assessmentRevision(2).id;
+  expect(selectAssessmentPresentation({ read: { kind: "loaded", status }, address, revision_id, has_open_adjudication }).kind).toBe(kind);
 });
 
 it("disables assessment addressing for a non-composite artifact id", () => {
   expect(selectAssessmentViewerInput({ artifact: { ...assessmentArtifact(), id: "assessment" }, revision: assessmentRevision(1) })).toBeNull();
+});
+
+it("offers decisions only for a current pending review with a subject and review step", () => {
+  const status = assessmentStatus();
+  const presentation = { kind: "active", status } as const;
+  const input = { presentation, address, subject: "build:1", review: "assessment_review" };
+  expect(selectAssessmentDecisionContext(input)).toEqual({ address, subject: input.subject, review: input.review, status });
+  for (const patch of [{ subject: null }, { review: null }, { address: null },
+    { presentation: { kind: "superseded" } }, { presentation: { kind: "in_progress", status } },
+    { presentation: { kind: "report", status } }, { presentation: { kind: "body", error: "read failed" } },
+    { presentation: { kind: "active", status: assessmentStatus({ approval: { kind: "approved", approval: "decision" } }) } },
+  ] as const) expect(selectAssessmentDecisionContext({ ...input, ...patch })).toBeNull();
 });
