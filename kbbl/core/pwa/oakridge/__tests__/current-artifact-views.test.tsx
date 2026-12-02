@@ -48,23 +48,51 @@ test("a hotspot link returns to the requirements and brings its finding into vie
   delete (Element.prototype as Partial<Element>).scrollIntoView;
   expect([screen.getByRole("tab", { selected: true }).textContent?.startsWith("Requirements"), scrolled]).toEqual([true, [link.getAttribute("href")?.slice(1)]]);
 });
+test("a hotspot in the second viewer scrolls to its local finding-F1 anchor", () => {
+  render(<><CurrentSpecAnalysisViewer body={analysis} /><CurrentSpecAnalysisViewer body={analysis} /></>);
+  const [first, second] = screen.getAllByTestId("or-current-analysis-viewer");
+  const firstCard = first.querySelector<HTMLElement>("#finding-F1");
+  const secondCard = second.querySelector<HTMLElement>("#finding-F1");
+  if (!firstCard || !secondCard) throw new Error("Missing finding-F1 anchor");
+  firstCard.scrollIntoView = vi.fn();
+  secondCard.scrollIntoView = vi.fn();
+
+  fireEvent.click(within(second).getByRole("tab", { name: /^Code hotspots/ }));
+  const link = within(second).getByRole("link", { name: "F1" });
+  expect(link.getAttribute("href")).toBe("#finding-F1");
+  fireEvent.click(link);
+  expect(secondCard.scrollIntoView).toHaveBeenCalledOnce();
+  expect(firstCard.scrollIntoView).not.toHaveBeenCalled();
+});
 test("a hotspot link with a repeated finding ID scrolls to its own requirement's finding", () => {
   const modified = structuredClone(context.analysis);
   const [blocking] = modified.requirements[0].findings;
   const [warning] = modified.requirements[1].findings;
   warning.id = blocking.id;
+  // Hotspots keep authored order, while Requirements puts blocking findings first.
+  modified.requirements.reverse();
 
   render(<CurrentSpecAnalysisViewer body={modified} source={source} />);
-  const warningCard = screen.getByText(warning.observation).closest("[data-testid='or-analysis-finding']");
-  if (!warningCard) throw new Error("Missing warning finding card");
-  const scrollIntoView = vi.fn();
-  warningCard.scrollIntoView = scrollIntoView;
+  const cardFor = (observation: string) => {
+    const card = screen.getByText(observation).closest("section");
+    if (!card) throw new Error("Missing finding card");
+    expect(card.id).toBe("finding-F1");
+    card.scrollIntoView = vi.fn();
+    return card;
+  };
+  const blockingCard = cardFor(blocking.observation);
+  const warningCard = cardFor(warning.observation);
 
   fireEvent.click(screen.getByRole("tab", { name: /^Code hotspots/ }));
-  const [, warningGroup] = screen.getAllByTestId("or-hotspot-requirement");
-  fireEvent.click(within(warningGroup).getByRole("link", { name: warning.id }));
+  const warningGroup = screen.getAllByTestId("or-hotspot-requirement").find((group) => group.dataset.requirementId === "R2");
+  if (!warningGroup) throw new Error("Missing R2 hotspot group");
+  const link = within(warningGroup).getByRole("link", { name: warning.id });
+  expect(link.getAttribute("href")).toBe("#finding-F1");
+  fireEvent.click(link);
 
-  expect(scrollIntoView).toHaveBeenCalledOnce();
+  expect(screen.getByRole("tab", { name: /^Requirements/ }).getAttribute("aria-selected")).toBe("true");
+  expect(warningCard.scrollIntoView).toHaveBeenCalledOnce();
+  expect(blockingCard.scrollIntoView).not.toHaveBeenCalled();
 });
 test("hotspot rows show counts, requirement groups and a triage label without expansion", () => {
   const modified = structuredClone(context.analysis);
@@ -95,7 +123,7 @@ test("hotspot rows show counts, requirement groups and a triage label without ex
     expect(shared.getAllByTestId("or-hotspot-requirement").map((group) => [
       group.getAttribute("data-requirement-id"),
       within(group).getByRole("link", { name: "F1" }).getAttribute("href"),
-    ])).toEqual([["R1", "#finding-/requirements/0/findings/0"], ["R2", "#finding-/requirements/1/findings/0"]]);
+    ])).toEqual([["R1", "#finding-F1"], ["R2", "#finding-F1"]]);
     expect(screen.getByTestId("or-hotspots-caption").textContent).toContain("triage heuristic");
 
     const path = shared.getByText(sharedPath, { selector: "code" });

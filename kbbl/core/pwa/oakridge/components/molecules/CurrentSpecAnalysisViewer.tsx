@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import type { ViewerProps } from "../../artifactRegistry";
 import { parseCurrentAnalysis } from "../../lib/spec-analysis";
 import { selectAnalysisCounts, selectAnalysisSections, selectCodeHotspots, selectOperatorDecisions, selectRequirementsByStatus, type AnalysisSection, type FindingReference } from "../../lib/current-analysis";
@@ -13,9 +13,7 @@ import { ArtifactSectionTabs } from "./ArtifactSectionTabs";
 import { CurrentParseFailure, OriginalInput, selectOriginalSpec, SourceReferences } from "./CurrentArtifactParts";
 
 type GradeSlots = Pick<ViewerProps, "source" | "onOpenItem" | "itemGrading">;
-type OpenFinding = (event: MouseEvent<HTMLAnchorElement>, anchorId: string) => void;
-
-const selectFindingAnchorId = (itemPath: string): string => `finding-${itemPath}`;
+type OpenFinding = (event: MouseEvent<HTMLAnchorElement>, reference: FindingReference) => void;
 
 function AnalysisCounts({ analysis }: { analysis: CurrentAnalysis }) {
   const counts = selectAnalysisCounts(analysis);
@@ -33,7 +31,7 @@ function AnalysisCounts({ analysis }: { analysis: CurrentAnalysis }) {
 
 function FindingCard({ finding, itemPath, grading }: { finding: CurrentFinding; itemPath: string; grading: GradeSlots }) {
   const resolution = finding.resolution;
-  return <section id={selectFindingAnchorId(itemPath)} className="ml-3 space-y-2 border-l border-[var(--border-muted)] pl-3" data-testid="or-analysis-finding">
+  return <section id={`finding-${finding.id}`} className="ml-3 space-y-2 border-l border-[var(--border-muted)] pl-3" data-testid="or-analysis-finding">
     <div className="flex flex-wrap items-center gap-2">
       <code className="or-code">{finding.id}</code>
       <Chip tone={selectStatusTone(finding.severity)}>{finding.severity}</Chip>
@@ -60,8 +58,7 @@ function ChosenOption({ chosen }: { chosen: string | null }) {
 }
 
 function FindingLink({ reference, onOpenFinding, children }: { reference: FindingReference; onOpenFinding: OpenFinding; children: string }) {
-  const anchorId = selectFindingAnchorId(reference.path);
-  return <a className="mr-2 underline" href={`#${anchorId}`} onClick={(event) => onOpenFinding(event, anchorId)}>{children}</a>;
+  return <a className="mr-2 underline" href={`#finding-${reference.finding.id}`} onClick={(event) => onOpenFinding(event, reference)}>{children}</a>;
 }
 
 function RequirementsPanel({ analysis, grading, onOpenOriginalInput }: { analysis: CurrentAnalysis; grading: GradeSlots; onOpenOriginalInput: () => void }) {
@@ -75,8 +72,25 @@ function RequirementsPanel({ analysis, grading, onOpenOriginalInput }: { analysi
   </div>;
 }
 
-function HotspotsPanel({ analysis, onOpenFinding }: { analysis: CurrentAnalysis; onOpenFinding: OpenFinding }) {
+function HotspotsPanel({ analysis, onShowRequirements }: { analysis: CurrentAnalysis; onShowRequirements: () => void }) {
   const hotspots = selectCodeHotspots(analysis);
+  const [scrollTarget, setScrollTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!scrollTarget) return;
+    scrollTarget.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    setScrollTarget(null);
+  }, [scrollTarget]);
+
+  const onOpenFinding: OpenFinding = (event, reference) => {
+    event.preventDefault();
+    // All panels stay mounted. Resolve the legacy anchor within its requirement
+    // and this viewer, then scroll after the Requirements tab becomes visible.
+    const viewer = event.currentTarget.closest("article");
+    const index = selectRequirementsByStatus(analysis).findIndex(({ requirement }) => requirement.id === reference.requirement_id);
+    const requirement = viewer?.querySelectorAll<HTMLElement>('[data-testid="or-analysis-requirement"]')[index];
+    setScrollTarget(requirement?.getElementsByTagName("section").namedItem(`finding-${reference.finding.id}`) ?? null);
+    onShowRequirements();
+  };
   if (hotspots.length === 0) return <p className="text-sm text-[var(--text-muted)]">No code hotspots.</p>;
   return <>
     <p data-testid="or-hotspots-caption" className="text-sm text-[var(--text-muted)]">Score = 5 × blocking + 2 × warning. A triage heuristic for where to look first, not a verdict.</p>
@@ -131,10 +145,10 @@ export function CurrentSpecAnalysisViewer(props: ViewerProps) {
       {props.itemGrading?.renderShowAll(selectFindingSelections(props.source, selectAnalysisItemPaths(analysis)))}
     </header>
     <ArtifactSectionTabs<AnalysisSection> label="Analysis sections" sections={selectAnalysisSections(analysis)} initial="requirements">{(section) => {
-      const onOpenFinding: OpenFinding = (event, anchorId) => { event.preventDefault(); section.openAnchor("requirements", anchorId); };
+      const onOpenFinding: OpenFinding = (event, reference) => { event.preventDefault(); section.openAnchor("requirements", `finding-${reference.finding.id}`); };
       return {
         requirements: <RequirementsPanel analysis={analysis} grading={props} onOpenOriginalInput={() => section.openAnchor("original_input", "original-input")} />,
-        hotspots: <HotspotsPanel analysis={analysis} onOpenFinding={onOpenFinding} />,
+        hotspots: <HotspotsPanel analysis={analysis} onShowRequirements={() => section.select("requirements")} />,
         decisions: <DecisionsPanel analysis={analysis} onOpenFinding={onOpenFinding} />,
         original_input: <OriginalInput text={selectOriginalSpec(props.source?.producing_attempt_inputs)} />,
       };
