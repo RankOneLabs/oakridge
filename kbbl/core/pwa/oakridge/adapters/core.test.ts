@@ -10,7 +10,6 @@ import type { OperatorAttemptView, OperatorOpenReview, OperatorUnitView } from "
 import { attemptToWorkOrder, compositeId, decisionAction, selectReviewPullRequestUrl, latestAttemptPerSession, latestUnitAttemptPerSession, parseCompositeId, repositoryKeyOf, reviewToGates, revisionToArtifact, runEventKind, runSnapshot, unitToStages } from "./core";
 import { parseUnitViews } from "./parse";
 import { selectRunSessionRows } from "../lib/run-sessions";
-import { selectRunSidebarSessions } from "../lib/run-overview";
 import { selectCohortArtifactId } from "../lib/cohort-artifact";
 
 describe("v2 development adapters", () => {
@@ -107,43 +106,6 @@ describe("v2 development adapters", () => {
     const gates = reviewToGates({ ...cohort, decisions: [...cohort.decisions.map(decision => ({ ...decision, operation: decision.key === "accept" ? "approve_assessment" as const : "dispatch_feedback" as const, assessment: "assessment" })), assessmentChange] });
     expect(gates.ok && gates.value.find((gate) => gate.gate_step === "assessment_review")?.resume_actions)
       .toEqual(["request_assessment_changes"]);
-  });
-  it("marks the assessor session as needing the operator when its assessment is published", () => {
-    const attempts = cohort.attempts.filter((attempt) => attempt.kbbl_session_id).map((attempt) =>
-      attemptToWorkOrder({ runId: run.run_id, stage: "cohort", unit: cohort, attempt }));
-    const gates = reviewToGates(cohort);
-    if (!gates.ok || attempts.some((attempt) => !attempt.ok)) throw new Error("fixture cohort mapping failed");
-    const rows = selectRunSidebarSessions({ sessions: { kind: "loaded", attempts: attempts.flatMap((attempt) => attempt.ok ? [attempt.value] : []) },
-      gates: { kind: "loaded", gates: gates.value }, purgedSessionIds: new Set(), archivedSessionIds: new Set() }).rows;
-    expect(rows.filter((row) => row.requires_operator_action).map((row) => row.session_id)).toEqual([cohort.attempts.find((attempt) => attempt.worker === "assessor")?.kbbl_session_id]);
-  });
-  it("marks the builder session for a cohort merge confirmation", () => {
-    const mergeUnit = (cohortMerge.units as unknown as OperatorUnitView[]).find((unit) => unit.decisions.some((decision) =>
-      decision.submit.kind === "review" && decision.submit.review === "merge_confirmation"));
-    if (!mergeUnit) throw new Error("captured fixture lacks merge confirmation");
-    const builder = mergeUnit.attempts.find((attempt) => attempt.worker === "builder");
-    if (!builder) throw new Error("captured fixture lacks a builder session");
-    const mapped = attemptToWorkOrder({ runId: mergeUnit.run_id, stage: "cohort", unit: mergeUnit, attempt: builder });
-    const gates = reviewToGates(mergeUnit);
-    if (!mapped.ok || !gates.ok) throw new Error("fixture merge mapping failed");
-    const rows = selectRunSidebarSessions({ sessions: { kind: "loaded", attempts: [mapped.value] },
-      gates: { kind: "loaded", gates: gates.value }, purgedSessionIds: new Set(), archivedSessionIds: new Set() }).rows;
-    expect(rows[0]?.requires_operator_action).toBe(true);
-  });
-  it("marks the builder session when a closed pull request needs replacement", () => {
-    const mergeUnit = (cohortMerge.units as unknown as OperatorUnitView[]).find((unit) => unit.decisions.some((decision) =>
-      decision.submit.kind === "review" && decision.submit.review === "merge_confirmation"));
-    if (!mergeUnit) throw new Error("captured fixture lacks merge confirmation");
-    const builder = mergeUnit.attempts.find((attempt) => attempt.worker === "builder");
-    if (!builder) throw new Error("captured fixture lacks a builder session");
-    const closed = withUnitFields(mergeUnit, { decisions: mergeUnit.decisions.map((decision) => decision.submit.kind === "review"
-      ? { ...decision, submit: { ...decision.submit, review: "pr_closed" } } : decision) });
-    const mapped = attemptToWorkOrder({ runId: closed.run_id, stage: "cohort", unit: closed, attempt: builder });
-    const gates = reviewToGates(closed);
-    if (!mapped.ok || !gates.ok) throw new Error("fixture closed PR mapping failed");
-    const rows = selectRunSidebarSessions({ sessions: { kind: "loaded", attempts: [mapped.value] },
-      gates: { kind: "loaded", gates: gates.value }, purgedSessionIds: new Set(), archivedSessionIds: new Set() }).rows;
-    expect(rows[0]?.requires_operator_action).toBe(true);
   });
   it("keeps an input-revision review target so the frozen decision button can submit", () => {
     const accept = cohort.decisions.find((decision) => decision.key === "accept");

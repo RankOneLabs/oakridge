@@ -172,7 +172,7 @@ describe("two session panes", () => {
     renderWorkspace();
     const sessionRows = await screen.findAllByTestId("or-sidebar-session");
     fireEvent.click(sessionRows[0]!);
-    fireEvent.click(await screen.findByLabelText("Open build result v1 in the second pane"));
+    fireEvent.click(await screen.findByLabelText("Open c1 v1 in the second pane"));
 
     await waitFor(() => expect(screen.getByTestId("or-artifact-detail")).toBeTruthy());
     expect(screen.getByTestId("or-run-pane-session")).toBeTruthy();
@@ -206,7 +206,7 @@ describe("a session purged while a pane holds it", () => {
     // the filter the row outlives the pane it just cost.
     const rows = screen.getAllByTestId("or-sidebar-session");
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.textContent).toContain("c2");
+    expect(rows[0]!.getAttribute("data-session-id")).toBe("sid-c2");
   });
 
   it("refuses to open it from a surface still holding its id", async () => {

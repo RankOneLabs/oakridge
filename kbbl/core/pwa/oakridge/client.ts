@@ -1,3 +1,4 @@
+import type { OperatorUnitView } from "./operator-contracts/projections/unit-view";
 import { selectMergeDecision, selectMergeReview } from "./adapters/gates";
 import { ROOT_DECLARATION } from "./operator-contracts/constants";
 import { readUnits, invalidateCachedRunUnits } from "./client-units";
@@ -117,6 +118,10 @@ export async function fetchRun(id: string): Promise<RunDetail> {
 export function fetchRunSessions(runId: string): Promise<RunSessionAttempt[]> {
   return readUnits(runId).then((units) => unwrapAdapter(runPath(runId), latestUnitAttemptPerSession(units))
     .map(({ unit, attempt }) => unwrapAdapter(unitPath(runId, unit.unit_id), attemptToWorkOrder({ runId, stage: unit.stage ?? ROOT_DECLARATION, unit, attempt }))));
+}
+
+export function fetchRunUnits(runId: string): Promise<readonly OperatorUnitView[]> {
+  return readUnits(runId);
 }
 
 export async function fetchSessionRun(sessionId: string): Promise<SessionRunLocation | null> {

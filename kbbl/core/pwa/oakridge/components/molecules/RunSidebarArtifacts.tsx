@@ -3,12 +3,12 @@ import { Select } from "../../../components/atoms/Select";
 import { Button } from "../../../components/atoms/Button";
 import type { ArtifactId } from "../../../lib/ids";
 import type { RunWorkspaceSlot } from "../../lib/run-workspace";
-import type { RunArtifactRef } from "../../lib/run-overview";
+import { selectReviewStateLabel, type SidebarArtifactRow } from "../../lib/run-sidebar";
 import { selectArtifactFilters, artifactKeyLabel, type RunArtifactFilter } from "../../lib/artifact-filter";
 
 interface RunSidebarArtifactsProps {
-  rows: readonly RunArtifactRef[];
-  allRows: readonly RunArtifactRef[];
+  rows: readonly SidebarArtifactRow[];
+  allRows: readonly SidebarArtifactRow[];
   totalCount: number;
   filter: RunArtifactFilter;
   onFilterChange: (filter: RunArtifactFilter) => void;
@@ -17,11 +17,6 @@ interface RunSidebarArtifactsProps {
   onOpen: (artifactId: ArtifactId, slot: RunWorkspaceSlot) => void;
 }
 
-/**
- * Every artifact the run holds, from `run.stages[].artifacts` — no per-artifact
- * fetch is added. Clicking a row changes the pane rather than navigating away,
- * which is the whole point of the workspace.
- */
 export function RunSidebarArtifacts({ rows, allRows, totalCount, filter, onFilterChange, slotsOf, onOpen }: RunSidebarArtifactsProps) {
   const filters = selectArtifactFilters(allRows);
   return (
@@ -51,18 +46,19 @@ export function RunSidebarArtifacts({ rows, allRows, totalCount, filter, onFilte
             >
               <span className="or-run-sidebar__row-title">
                 {artifactKeyLabel(row.type_id)}
-                <span className="or-run-sidebar__row-unit">v{row.version}</span>
+                <span className="or-run-sidebar__row-unit">v{row.revision_number}</span>
               </span>
               <span className="or-run-sidebar__row-meta">
                 <span>{row.stage_name}</span>
-                {row.label !== null && <span>{row.label}</span>}
+                <span>{row.label}</span>
+                <span data-testid="or-sidebar-artifact-state">{selectReviewStateLabel(row.review_state)}</span>
               </span>
             </Button>
             <Button variant="secondary"
               type="button"
               className="or-run-sidebar__row-twin"
               onClick={() => onOpen(row.artifact_id, "secondary")}
-              aria-label={`Open ${artifactKeyLabel(row.type_id)} v${row.version} in the second pane`}
+              aria-label={`Open ${row.label} v${row.revision_number} in the second pane`}
               data-testid="or-sidebar-artifact-twin"
             >
               ⧉

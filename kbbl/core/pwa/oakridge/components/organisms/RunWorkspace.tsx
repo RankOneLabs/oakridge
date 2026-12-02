@@ -1,5 +1,3 @@
-import { useHideEndedSessions } from "../../../hooks/useHideEndedSessions";
-import { selectRunHideEndedSessions } from "../../../lib/session-bulk-hide";
 import { RunSidebarSessionRow } from "./RunSidebarSessionRow";
 import { PromptViewer } from "./PromptViewer";
 import { useOperatorUnits } from "../../hooks/useOperatorUnits";
@@ -7,22 +5,19 @@ import { selectStageRead } from "../../hooks/useStageOverview";
 import type { StageRead } from "../../lib/stage-overview";
 import type { OperatorUnitView } from "../../operator-contracts/projections/unit-view";
 import { StageOverview } from "./StageOverview";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useRun } from "../../hooks/useRun";
 import { useRunGates } from "../../hooks/useRunGates";
 import { useRunSessions } from "../../hooks/useRunSessions";
+import { useRunUnits } from "../../hooks/useRunUnits";
+import { useRunHideEndedControl } from "../../hooks/useRunHideEndedControl";
+import { selectRunSidebar, selectRunUnitsRead, selectSidebarArtifactRows } from "../../lib/run-sidebar";
 import { useRunWorkspaceState } from "../../hooks/useRunWorkspaceState";
 import { selectRunAccentClass } from "../../lib/run-accent";
 import { selectPurgedRunSessionIds, selectRunSessionsRead, selectRunSessionStage } from "../../lib/run-sessions";
-import {
-  selectRunArtifacts,
-  selectRunGatesRead,
-  selectRunOverview,
-  selectRunSidebarSessions,
-  type RunOverview,
-} from "../../lib/run-overview";
+import { selectRunGatesRead, selectRunOverview, type RunOverview } from "../../lib/run-overview";
 import {
   canMoveToOtherSlot,
   describePane,
@@ -62,13 +57,12 @@ interface RunWorkspaceProps {
  * The run command center: identity header, persistent sidebar, and a workspace
  * of one or two panes.
  *
- * This is the only component here that reads — `useRun`, `useRunGates` and
- * `useRunSessions` — and the only one that owns workspace state. Everything
- * below it takes derived values as props.
+ * Run reads feed the sidebar and pane host, which share the workspace state.
  */
 export function RunWorkspace({ runId, routePane, onBack }: RunWorkspaceProps) {
   const runQuery = useRun(runId);
   const unitsQuery = useOperatorUnits(runId);
+  const sidebarUnitsQuery = useRunUnits(runId);
   const gatesQuery = useRunGates(runId);
   const sessionsQuery = useRunSessions(runId);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -85,23 +79,7 @@ export function RunWorkspace({ runId, routePane, onBack }: RunWorkspaceProps) {
     is_error: sessionsQuery.isError,
   });
   const inventorySessions = useStore((state) => state.sessions);
-  const eligibleSessions = selectRunHideEndedSessions([...inventorySessions.values()], runId);
-  const bulkHide = useHideEndedSessions();
-  const [isBulkHideArmed, setIsBulkHideArmed] = useState(false);
-  useEffect(() => {
-    setIsBulkHideArmed(false);
-  }, [runId]);
-  useEffect(() => {
-    if (!isBulkHideArmed) return;
-    const timeout = setTimeout(() => setIsBulkHideArmed(false), 4000);
-    return () => clearTimeout(timeout);
-  }, [isBulkHideArmed]);
-  const onHideEnded = () => {
-    if (bulkHide.isPending || eligibleSessions.length === 0) return;
-    if (!isBulkHideArmed) { setIsBulkHideArmed(true); return; }
-    setIsBulkHideArmed(false);
-    void bulkHide.mutateAsync(eligibleSessions);
-  };
+  const hideEnded = useRunHideEndedControl(runId, inventorySessions.values());
   const hasInboxSnapshot = useStore((state) => state.hasInboxSnapshot);
   const removedSids = useStore((state) => state.removedSids);
   const purgedSessionIds = selectPurgedRunSessionIds({
@@ -147,13 +125,18 @@ export function RunWorkspace({ runId, routePane, onBack }: RunWorkspaceProps) {
     is_error: gatesQuery.isError,
   });
   const overview = selectRunOverview({ run, sessions, gates });
-  const sidebarSessions = selectRunSidebarSessions({
-    sessions,
+  const units = selectRunUnitsRead({
+    units: sidebarUnitsQuery.data,
+    is_pending: sidebarUnitsQuery.isPending,
+    is_error: sidebarUnitsQuery.isError,
+  });
+  const sidebar = selectRunSidebar({
+    units,
     gates,
     purgedSessionIds,
     archivedSessionIds: selectArchivedSessionIds(inventorySessions),
   });
-  const sidebarArtifacts = selectRunArtifacts(run);
+  const sidebarArtifacts = selectSidebarArtifactRows(units.kind === "loaded" ? units.units : []);
   const activity: RunActivityRead = activityQuery.data !== undefined
     ? { kind: "loaded", items: selectRunActivity(activityQuery.data.events, runId), dispositions: activityQuery.data.dispositions }
     : activityQuery.isError && !activityQuery.isPending
@@ -203,11 +186,11 @@ export function RunWorkspace({ runId, routePane, onBack }: RunWorkspaceProps) {
       />
       <div className="or-run-workspace__body">
         <RunWorkspaceSidebar
-          hideEnded={{ eligibleCount: eligibleSessions.length, isArmed: isBulkHideArmed, isPending: bulkHide.isPending, outcome: bulkHide.data, onPress: onHideEnded }}
-          renderRow={(row, slots) => <RunSidebarSessionRow key={row.work_order_id} row={row} slots={slots} onOpen={(sessionId, slot) => workspace.openPane({ kind: "session", session_id: sessionId }, slot)} />}
+          hideEnded={hideEnded}
+          renderRow={(row, slots) => <RunSidebarSessionRow key={row.row_key} row={row} slots={slots} onOpen={(sessionId, slot) => workspace.openPane({ kind: "session", session_id: sessionId }, slot)} />}
           isOpen={isSidebarOpen}
           workspace={state}
-          sessions={sidebarSessions}
+          sidebar={sidebar}
           artifacts={sidebarArtifacts}
           onOpenPane={(pane, slot) => workspace.openPane(pane, slot)}
           onCollapse={workspace.collapse}
