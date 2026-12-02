@@ -2552,6 +2552,8 @@ a:focus-visible {
 .or-run-sidebar__empty { margin: 0; color: var(--text-faint); font-size: 0.8125rem; }
 .or-run-sidebar__list { display: flex; flex-direction: column; gap: 0.2rem; list-style: none; margin: 0; padding: 0; }
 .or-run-sidebar__row { display: flex; align-items: stretch; gap: 0.25rem; }
+.or-run-sidebar__group .or-run-sidebar__row-title, .or-run-sidebar__group .or-run-sidebar__row-meta { width: 100%; }
+.or-run-sidebar__group .or-run-sidebar__row-meta { overflow-wrap: anywhere; min-width: 0; }
 .or-run-sidebar__row-title { display: flex; align-items: baseline; gap: 0.35rem; overflow: hidden; color: var(--text-primary); font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
 .or-run-sidebar__row-unit { color: var(--text-muted); font-family: ui-monospace, monospace; font-size: 0.6875rem; }
 .or-run-sidebar__row-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; color: var(--text-muted); font-size: 0.6875rem; }

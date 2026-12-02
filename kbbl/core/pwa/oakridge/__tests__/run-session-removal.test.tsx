@@ -8,6 +8,8 @@ import type { SessionSnapshot } from "../../types";
 import type { RunDetail, RunSessionAttempt } from "../run-types";
 import { writeStoredRunWorkspace } from "../lib/run-workspace-storage";
 import type { Sid } from "../../lib/ids";
+import { handoffAttempt, handoffUnit } from "../__fixtures__/read-models";
+import type { OperatorUnitView } from "../operator-contracts/projections/unit-view";
 import { EventSourceStub } from "./run-pane-fixtures";
 
 const run: RunDetail = {
@@ -21,6 +23,13 @@ const attempts: RunSessionAttempt[] = ["deleted", "existing"].map((session_id, i
   work_order_state: "completed", created_at: "2026-09-01T00:00:00Z",
   completed_at: null, executor_health_kind: null, cleanup_state: "complete",
 }));
+const units: OperatorUnitView[] = [handoffUnit({
+  run_id: run.id, unit_id: "run-removal/build/unit", stage: "build", unit_key: "unit", collection_key: "unit",
+  attempts: attempts.map(({ session_id, work_order_id }, index) => handoffAttempt({
+    id: work_order_id, unit_id: "run-removal/build/unit", worker: "builder", number: index + 1,
+    status: "succeeded", mode: "initial", cause: { kind: "missing" }, kbbl_session_id: session_id, is_current: index === 1,
+  })),
+})];
 const existing: SessionSnapshot = {
   sid: "existing", name: "existing", agentProfile: "codex", status: "idle",
   source: "acp", lastActivityTs: "2026-09-01T00:00:00Z", createdAt: "2026-09-01T00:00:00Z",
@@ -37,7 +46,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
-    const body = url.endsWith("/sessions") ? attempts : url.endsWith("/gates") ? [] : run;
+    const body = url.includes("/units?") ? units : url.endsWith("/sessions") ? attempts : url.endsWith("/gates") ? [] : run;
     return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
   });
 });
@@ -53,6 +62,7 @@ const renderRun = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["oakridge", "run", run.id], run);
   client.setQueryData(["oakridge", "run", run.id, "sessions"], attempts);
+  client.setQueryData(["oakridge", "run", run.id, "units"], units);
   client.setQueryData(["oakridge", "run", run.id, "gates"], []);
   return render(
   <QueryClientProvider client={client}>
@@ -143,7 +153,7 @@ it("confirms only this run's ended sessions and reports successes beside refusal
       ? new Response(JSON.stringify({ error: "refused by authority" }), { status: 409 })
       : new Response("{}");
     const url = String(input);
-    return new Response(JSON.stringify(url.endsWith("/sessions") ? attempts : url.endsWith("/gates") ? [] : run));
+    return new Response(JSON.stringify(url.includes("/units?") ? units : url.endsWith("/sessions") ? attempts : url.endsWith("/gates") ? [] : run));
   });
   renderRun();
   const button = await screen.findByTestId("or-sidebar-hide-ended");

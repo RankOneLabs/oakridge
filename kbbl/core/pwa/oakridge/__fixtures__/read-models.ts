@@ -4,7 +4,7 @@ import specBody from "./current-spec.json";
 import currentParked from "./parked-blocker-unit.json";
 import currentBrief from "./current-brief.json";
 import type { OperatorRunView } from "../operator-contracts/projections/run-view";
-import type { OperatorDecisionDefinition, OperatorOpenReview, OperatorUnitView } from "../operator-contracts/projections/unit-view";
+import type { OperatorArtifactView, OperatorAttemptView, OperatorDecisionDefinition, OperatorOpenReview, OperatorProjectedWorker, OperatorRevisionDecision, OperatorUnitView } from "../operator-contracts/projections/unit-view";
 import sample from "./v2-adapter-sample.json";
 
 export const sampleRun = sample.run as unknown as OperatorRunView;
@@ -92,4 +92,104 @@ export function currentAdjudicationUnit(): OperatorUnitView {
   }));
   return { ...canonicalSpecUnit(), run_id: "run", unit_id, stage: "cohort", artifacts: [artifact], recorded_decisions: [], decisions,
     reviews: [projectedReview({ review: "assessment_review", of_artifact: "assessment", reviewed_revision_id: revision.id }, decisions)] };
+}
+
+export const HANDOFF_WORKERS: OperatorProjectedWorker[] = [
+  { key: "builder", label: "Builder", kind: "agent" },
+  { key: "assessor", label: "Assessor", kind: "agent" },
+  { key: "pr_watch", label: "PR watch", kind: "code" },
+];
+
+export function handoffAttempt(
+  fields: Pick<OperatorAttemptView, "worker" | "number" | "status" | "mode" | "cause"> & Partial<OperatorAttemptView>,
+): OperatorAttemptView {
+  const { worker, number } = fields;
+  return {
+    id: `${worker}:${number}`, unit_id: "run-1/cohort/c1", failure: null, intent: null,
+    kbbl_session_id: `sid-${worker}-${number}`, created_at: `2026-11-20T0${number}:00:00Z`, is_current: true,
+    ...fields,
+  };
+}
+
+export function handoffUnit(fields: Partial<OperatorUnitView> = {}): OperatorUnitView {
+  return {
+    unit_id: "run-1/cohort/c1", run_id: "run-1", unit_key: "c1", label: "c1", stage: "cohort", collection_key: "c1",
+    input: {}, input_provenance: { status: "unresolved" }, depends_on: [], status: { kind: "active" }, outcome: null,
+    is_terminal: false, attention: null, decisions: [], reviews: [], workers: HANDOFF_WORKERS,
+    recorded_decisions: [], attempts: [], artifacts: [], ...fields,
+  };
+}
+
+const builderWorking = handoffAttempt({ worker: "builder", number: 1, status: "running", mode: "initial", cause: { kind: "missing" } });
+const assessorReviewing = handoffAttempt({ worker: "assessor", number: 1, status: "running", mode: "review", cause: { kind: "review_of", revision: "build:1" } });
+const watchingPr = handoffAttempt({ worker: "pr_watch", number: 1, status: "running", mode: "initial", cause: { kind: "periodic", inputs: "i1" } });
+const assessmentReview = projectedReview({ review: "assessment_review", of_artifact: "assessment", reviewed_revision_id: "assessment:1" }, []);
+const mergeReview = projectedReview({ review: "merge_review", of_artifact: "pr", reviewed_revision_id: "pr:1", wait: "external", confirms: "merge" }, []);
+
+function retryExample(mode: OperatorAttemptView["mode"]): OperatorUnitView {
+  return handoffUnit({ attempts: [handoffAttempt({ ...builderWorking, mode, cause: { kind: "retry", event: "e1", mode: { kind: mode } } })] });
+}
+
+export const HANDOFF_EXAMPLES = {
+  stalled: handoffUnit({ attention: { kind: "stalled", detail: "builder failed", failure_code: null }, attempts: [builderWorking] }),
+  complete: handoffUnit({ status: { kind: "done", outcome: null } }),
+  cancelled: handoffUnit({ status: { kind: "cancelled" } }),
+  working: handoffUnit({ attempts: [builderWorking] }),
+  awaiting_assessment: handoffUnit({ attempts: [{ ...builderWorking, status: "succeeded" }, assessorReviewing] }),
+  revising_from_feedback: handoffUnit({ attempts: [
+    { ...assessorReviewing, status: "succeeded" },
+    handoffAttempt({ worker: "builder", number: 2, status: "running", mode: "revise", cause: { kind: "assignment_round", round: "round-1" } }),
+  ] }),
+  revising_changes_requested: handoffUnit({ attempts: [
+    handoffAttempt({ worker: "builder", number: 2, status: "running", mode: "revise", cause: { kind: "changes_requested", decision: "d1" } }),
+  ] }),
+  reassessing: handoffUnit({ attempts: [
+    handoffAttempt({ worker: "assessor", number: 2, status: "running", mode: "review", cause: { kind: "reassessment", round: "round-1" } }),
+  ] }),
+  retry_initial: retryExample("initial"),
+  retry_revise: retryExample("revise"),
+  retry_review: retryExample("review"),
+  retry_assignment_round: handoffUnit({ attempts: [
+    handoffAttempt({ worker: "builder", number: 2, status: "running", mode: "revise", cause: { kind: "assignment_round", round: "round-1", retry: "e2" } }),
+  ] }),
+  awaiting_decision: handoffUnit({ reviews: [assessmentReview] }),
+  awaiting_external: handoffUnit({ reviews: [mergeReview] }),
+  code_worker_awaiting_decision: handoffUnit({ reviews: [assessmentReview], attempts: [watchingPr] }),
+  code_worker_awaiting_external: handoffUnit({ reviews: [mergeReview], attempts: [watchingPr] }),
+  failed: handoffUnit({ attempts: [{ ...builderWorking, status: "failed" }] }),
+  not_started: handoffUnit({ status: { kind: "not_started" } }),
+  two_agents: handoffUnit({ attempts: [builderWorking, assessorReviewing] }),
+} satisfies Record<string, OperatorUnitView>;
+
+export function cohortUnits(keys: readonly string[]): OperatorUnitView[] {
+  return keys.map((key) => handoffUnit({ unit_id: `run-1/cohort/${key}`, unit_key: key, collection_key: key, label: key }));
+}
+
+export function handoffDecision(fields: Partial<OperatorRevisionDecision> = {}): OperatorRevisionDecision {
+  return {
+    id: "d1", decision_id: "d1", actor: null, reviewed_revision_id: "assessment:2",
+    approved_assessment_revision_id: null, effect_target_revision_id: "assessment:2", target_revision_id: "assessment:2",
+    review: "assessment_review", decision: "approve", effect: "approve", payload: {}, created_at: "2026-11-20",
+    ...fields,
+  };
+}
+
+interface HandoffArtifactInput {
+  unit: OperatorUnitView;
+  artifact_key: string;
+  number: number;
+  kind: OperatorArtifactView["kind"];
+  attempt_id?: string;
+}
+
+export function handoffArtifact({ unit, artifact_key, number, kind, attempt_id }: HandoffArtifactInput): OperatorArtifactView {
+  const identity = { run_id: unit.run_id, unit_id: unit.unit_id, artifact_key };
+  return {
+    ...identity, view: artifact_key, kind, schema: artifact_key, is_reviewable: true,
+    has_assessment_operations: false, is_editable: false, revision_count: number,
+    latest_revision: {
+      ...identity, id: `${artifact_key}:${number}`, artifact_schema_version: null, attempt_id: attempt_id ?? null,
+      number, body: {}, predecessor_id: null, subject_id: null, created_at: "2026-11-20",
+    },
+  };
 }

@@ -1,11 +1,3 @@
-// The run-level selectors the command center reads — `selectRunOverview` for
-// the overview pane, plus the two small derivations the sidebar shares with it.
-//
-// Everything here is a pure function of data already on screen: `GET /runs/:id`,
-// `GET /runs/:id/sessions` (via c1's `selectRunSessionRows`) and
-// `GET /runs/:id/gates`. No per-session or per-artifact fetch is added, and no
-// component re-derives any of it in a render body.
-
 import type { ArtifactId, Sid } from "../../lib/ids";
 import type { ParkedGate, ReviewInboxItem } from "../artifact-types";
 import type { RunDetail, RunStatus, StageStatus, WorkOrderState } from "../run-types";
@@ -140,8 +132,7 @@ export interface RunOverviewGate {
 /**
  * One artifact the run holds, flattened out of `run.stages[].artifacts` with
  * its producing stage attached. The overview reads these sorted and capped as
- * recent slot releases; the sidebar reads them in stage order. One flatten,
- * two views.
+ * recent slot releases.
  */
 export interface RunArtifactRef {
   readonly artifact_id: ArtifactId;
@@ -171,114 +162,6 @@ export const selectRunArtifacts = (run: RunDetail): readonly RunArtifactRef[] =>
     }
   }
   return artifacts;
-};
-
-/** One attempt as the sidebar's Sessions section lists it. */
-export interface RunSidebarSessionRow {
-  /**
-   * The attempt's identity, and the only field on this row guaranteed unique
-   * within it. `session_id` is not: `executor_attachment.work_order_id` is the
-   * primary key, so nothing stops one session id being attached to two work
-   * orders — the backend treats that as unexpected but handles it rather than
-   * forbidding it (`find_run_for_session` takes the latest attachment). A list
-   * that is one row per work order therefore has to key on the work order.
-   */
-  readonly work_order_id: string;
-  readonly session_id: Sid;
-  readonly stage_key: string;
-  readonly display_label: string;
-  readonly unit_id: string;
-  readonly attempt_label: string;
-  readonly work_order_state: WorkOrderState;
-  /** Whether this attempt is what its unit currently is, rather than a superseded one. */
-  readonly is_current: boolean;
-  readonly requires_operator_action: boolean;
-  readonly is_archived: boolean;
-}
-
-/**
- * The sidebar's Sessions section.
- *
- * `is_action_state_known` travels with the rows because it is the only thing
- * that distinguishes "no row needs you" from "we could not find out" — without
- * it the section renders identically either way.
- */
-export interface RunSidebarSessionsView {
-  readonly rows: readonly RunSidebarSessionRow[];
-  readonly is_action_state_known: boolean;
-  /**
-   * Whether the attempt list itself landed. No rows and a failed read look
-   * identical otherwise, and only one of them means "this run has no sessions".
-   */
-  readonly is_session_list_known: boolean;
-}
-
-export interface RunSidebarSessionVisibility {
-  readonly archived_count: number;
-  readonly visible_rows: readonly RunSidebarSessionRow[];
-}
-
-export function selectRunSidebarSessionVisibility(
-  rows: readonly RunSidebarSessionRow[],
-  showArchived: boolean,
-): RunSidebarSessionVisibility {
-  return {
-    archived_count: rows.filter((row) => row.is_archived).length,
-    visible_rows: showArchived ? rows : rows.filter((row) => !row.is_archived),
-  };
-}
-
-export interface RunSidebarSessionsInput {
-  readonly sessions: RunSessionsRead;
-  readonly gates: RunGatesRead;
-  /**
-   * Sids kbbl's inbox has reported purged server-side. Oakridge keeps listing
-   * the work order behind a purged session, so without this the sidebar offers
-   * a row whose transcript no longer exists.
-   */
-  readonly purgedSessionIds: ReadonlySet<string>;
-  /** Hidden from navigation, while the transcript remains addressable by sid. */
-  readonly archivedSessionIds: ReadonlySet<string>;
-}
-
-/**
- * Every session of the run the operator can still open, prior attempts
- * included, in the route's oldest-first order. Only a unit's *current* attempt
- * can require operator action — a superseded attempt has nothing left to decide.
- *
- * A purged session is dropped rather than disabled: the section is a list of
- * what can be opened, and a row that refuses to open says nothing the operator
- * can act on. The filter runs *after* numbering so a surviving row still reads
- * "attempt 2 of 2" — the attempt history is a durable record, and a purge
- * removes the transcript, not the attempt that produced it. Archived sessions
- * remain in the rows so the operator can reveal and resume them.
- */
-export const selectRunSidebarSessions = ({
-  sessions,
-  gates,
-  purgedSessionIds,
-  archivedSessionIds,
-}: RunSidebarSessionsInput): RunSidebarSessionsView => {
-  const awaitingAction = gates.kind === "loaded" ? gates.gates : null;
-  return {
-    is_action_state_known: awaitingAction !== null,
-    is_session_list_known: sessions.kind === "loaded",
-    rows: selectRunSessionRows(attemptsOf(sessions))
-      .filter((row) => !purgedSessionIds.has(row.attempt.session_id))
-      .map((row) => ({
-        work_order_id: row.attempt.work_order_id,
-        session_id: row.attempt.session_id as Sid,
-        stage_key: row.attempt.stage_key,
-        display_label: row.attempt.display_label ?? row.attempt.stage_key,
-        unit_id: row.attempt.unit_id,
-        attempt_label: formatAttemptLabel(row),
-        work_order_state: row.attempt.work_order_state,
-        is_current: row.is_current,
-        is_archived: archivedSessionIds.has(row.attempt.session_id),
-        requires_operator_action:
-          awaitingAction !== null && sessionHostsGate(row, awaitingAction),
-      })),
-  };
 };
 
 export interface RunOverviewStageProgress {

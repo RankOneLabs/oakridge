@@ -1,3 +1,4 @@
+import { selectRevisionStatus } from "../lib/revision-status";
 import { BLOCKER_ARTIFACT, PROVIDER_ERROR_CODES } from "../operator-contracts/constants";
 import { artifactType } from "./artifact-descriptors";
 export { artifactType } from "./artifact-descriptors";
@@ -75,8 +76,7 @@ export const revisionToArtifact = (artifact: OperatorArtifactDetail, unit: Opera
   const descriptor = artifactType(unit.stage, artifact);
   const revisions: ArtifactRevision[] = artifact.revisions.map((revision) => ({ id: compositeId({ kind: "artifact", runId: artifact.run_id,
     unitId: artifact.unit_id, name: `${artifact.artifact_key}:${revision.id}` }),
-    status: artifact.decisions.some((decision) => decision.target_revision_id === revision.id && decision.effect === "request_changes") ? "rejected"
-      : artifact.decisions.some((decision) => decision.target_revision_id === revision.id && decision.effect === "approve") ? "approved" : "draft",
+    status: selectRevisionStatus(revision.id, artifact.decisions),
     context: selectCurrentArtifactContext(unit, revision.attempt_id), received_context: selectRevisionReceivedContext(unit, revision.attempt_id), artifact_schema_version: artifactSchemaVersion(revision), component_id: artifact.view,
     subject_revision_id: revision.subject_id, producing_attempt_inputs: revision.producing_attempt_inputs, body: revision.body, created_at: revision.created_at, validation: null }));
   return ok({ id: compositeId({ kind: "artifact", runId: artifact.run_id, unitId: artifact.unit_id, name: artifact.artifact_key }),

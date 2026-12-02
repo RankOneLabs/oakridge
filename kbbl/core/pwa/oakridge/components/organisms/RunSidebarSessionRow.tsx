@@ -6,7 +6,8 @@ import type { Sid } from "../../../lib/ids";
 import { useEndSession } from "../../../hooks/useEndSession";
 import { useStore } from "../../../state/store";
 import type { RunWorkspaceSlot } from "../../lib/run-workspace";
-import { type RunSidebarSessionRow as SidebarSessionRow } from "../../lib/run-overview";
+import { selectSessionStatusLabel, type SidebarSessionRow } from "../../lib/run-sidebar";
+import { selectActivityLabel } from "../../lib/unit-handoff";
 
 interface RunSidebarSessionRowProps {
   row: SidebarSessionRow;
@@ -17,6 +18,8 @@ interface RunSidebarSessionRowProps {
 export function RunSidebarSessionRow({ row, slots, onOpen }: RunSidebarSessionRowProps) {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const status = useStore((state) => state.sessions.get(row.session_id)?.status ?? null);
+  const statusLabel = selectSessionStatusLabel(status);
+  const activityLabel = row.activity.kind === "in_flight" ? selectActivityLabel(row.activity.activity) : row.activity.status;
   const canEnd = status !== null && !row.is_archived;
   const isTerminal = status === "ended" || status === "fenced" || status === "failed";
   const hideLabel = isTerminal ? "Hide" : "End and hide";
@@ -51,12 +54,12 @@ export function RunSidebarSessionRow({ row, slots, onOpen }: RunSidebarSessionRo
         data-current={row.is_current}
       >
         <span className="or-run-sidebar__row-title">
-          {row.display_label}
-          <span className="or-run-sidebar__row-unit">{row.unit_id}</span>
+          <span className="truncate">{row.worker_label}</span>
+          <span className="or-run-sidebar__row-unit shrink-0" data-testid="or-sidebar-session-attempt">{row.attempt_label}</span>
         </span>
         <span className="or-run-sidebar__row-meta">
-          <span data-testid="or-sidebar-session-state">{row.work_order_state}</span>
-          <span data-testid="or-sidebar-session-attempt">{row.attempt_label}</span>
+          <span data-testid="or-sidebar-session-state">{activityLabel}</span>
+          {statusLabel !== null && <span data-testid="or-sidebar-session-status">{statusLabel}</span>}
           {row.is_current ? (
             <span className="text-[var(--success-fg)]" data-testid="or-sidebar-session-current">
               current
@@ -85,7 +88,7 @@ export function RunSidebarSessionRow({ row, slots, onOpen }: RunSidebarSessionRo
         type="button"
         className="or-run-sidebar__row-twin"
         onClick={() => onOpen(row.session_id, "secondary")}
-        aria-label={`Open ${row.stage_key} ${row.unit_id} in the second pane`}
+        aria-label={`Open ${row.stage_key} ${row.unit_label} in the second pane`}
         data-testid="or-sidebar-session-twin"
       >
         ⧉
@@ -95,7 +98,7 @@ export function RunSidebarSessionRow({ row, slots, onOpen }: RunSidebarSessionRo
           type="button"
           className="or-run-sidebar__row-end"
           disabled={mutation.isPending}
-          aria-label={confirmEnd ? `Confirm ${hideLabel.toLowerCase()} ${row.stage_key} ${row.unit_id}` : `${hideLabel} ${row.stage_key} ${row.unit_id}`}
+          aria-label={confirmEnd ? `Confirm ${hideLabel.toLowerCase()} ${row.stage_key} ${row.unit_label}` : `${hideLabel} ${row.stage_key} ${row.unit_label}`}
           title={isTerminal
             ? "Hide this session while keeping its transcript."
             : "End and hide this session while keeping its transcript."}

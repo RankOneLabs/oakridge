@@ -8,6 +8,21 @@ import type { ArtifactDetail, ParkedGate } from "../artifact-types";
 import type { ReviewItem } from "../collab-types";
 import type { RunDetail, RunSessionAttempt } from "../run-types";
 
+import { artifactId } from "../adapters/core";
+import { cohortUnits, handoffArtifact, handoffAttempt } from "../__fixtures__/read-models";
+import type { OperatorUnitView } from "../operator-contracts/projections/unit-view";
+
+const UNITS: OperatorUnitView[] = cohortUnits(["c1", "c2"]).map((member) => {
+  const unit = { ...member, stage: "build" };
+  return {
+    ...unit,
+    attempts: [handoffAttempt({ unit_id: unit.unit_id, worker: "builder", number: 1, status: "running", mode: "initial",
+      cause: { kind: "missing" }, kbbl_session_id: `sid-${unit.unit_key}` })],
+    artifacts: unit.unit_key === "c1" ? [handoffArtifact({ unit, artifact_key: "build_result", number: 1, kind: "record" })] : [],
+  };
+});
+const BUILD_ARTIFACT_ID = artifactId(UNITS[0].artifacts[0]);
+
 // Fixtures and the jsdom harness for the pane-body render tests. Not a
 // `*.test.*` file, so vitest imports it rather than collecting it.
 
@@ -40,6 +55,7 @@ export function wrap(ui: ReactElement) {
   client.setQueryData(["oakridge", "run", RUN.id], RUN);
   client.setQueryData(["oakridge", "run", RUN.id, "sessions"], SESSIONS);
   client.setQueryData(["oakridge", "run", RUN.id, "gates"], GATES);
+  client.setQueryData(["oakridge", "run", RUN.id, "units"], UNITS);
   client.setQueryData(["oakridge", "artifact", ARTIFACT.id], ARTIFACT);
   client.setQueryData(["oakridge", "artifact", ARTIFACT.id, "threads"], []);
   client.setQueryData(["oakridge", "artifact", ARTIFACT.id, "review_items"], REVIEW_ITEMS);
@@ -64,7 +80,7 @@ const RUN: RunDetail = {
       name: "build",
       type: "delegated_session",
       status: "running",
-      artifacts: [{ id: "art-build", type_id: "cohort.build_result", version: 1, created_at: "2026-09-01T09:00:00Z" }],
+      artifacts: [{ id: BUILD_ARTIFACT_ID, type_id: "cohort.build_result", version: 1, created_at: "2026-09-01T09:00:00Z" }],
       delegated_kbbl_sid: null,
       worktree: null,
       units: [
@@ -109,7 +125,7 @@ const GATES: ParkedGate[] = [
 ];
 
 const ARTIFACT: ArtifactDetail = {
-  id: "art-build",
+  id: BUILD_ARTIFACT_ID,
   type_id: "cohort.build_result",
   component_id: null,
   capabilities: { reviewable: true, commentable: true, atom_editable: false, review_items: true },
@@ -136,7 +152,7 @@ const ARTIFACT: ArtifactDetail = {
 const REVIEW_ITEMS: ReviewItem[] = [
   {
     id: "ri-1",
-    artifact_id: "art-build",
+    artifact_id: BUILD_ARTIFACT_ID,
     revision_id: "rev-1",
     anchor: "summary",
     claim: "The pane hosts the review",
@@ -179,6 +195,7 @@ export const makeFetch = (): FetchHandler =>
     if (url.includes("/review_items")) return json(REVIEW_ITEMS);
     if (url.includes("/threads")) return json([]);
     if (url.includes("/artifact_details/")) return json(ARTIFACT);
+    if (/\/units(?:\?|$)/.test(url)) return json(UNITS);
     if (url.includes("/gates")) return json(GATES);
     // Narrower than `/sessions`: kbbl's own per-session reads (skills, stream)
     // live under `/sessions/:sid/...` and must not be answered with the run's
