@@ -48,6 +48,24 @@ test("a hotspot link returns to the requirements and brings its finding into vie
   delete (Element.prototype as Partial<Element>).scrollIntoView;
   expect([screen.getByRole("tab", { selected: true }).textContent?.startsWith("Requirements"), scrolled]).toEqual([true, [link.getAttribute("href")?.slice(1)]]);
 });
+test("a hotspot link with a repeated finding ID scrolls to its own requirement's finding", () => {
+  const modified = structuredClone(context.analysis);
+  const [blocking] = modified.requirements[0].findings;
+  const [warning] = modified.requirements[1].findings;
+  warning.id = blocking.id;
+
+  render(<CurrentSpecAnalysisViewer body={modified} source={source} />);
+  const warningCard = screen.getByText(warning.observation).closest("[data-testid='or-analysis-finding']");
+  if (!warningCard) throw new Error("Missing warning finding card");
+  const scrollIntoView = vi.fn();
+  warningCard.scrollIntoView = scrollIntoView;
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Code hotspots/ }));
+  const [, warningGroup] = screen.getAllByTestId("or-hotspot-requirement");
+  fireEvent.click(within(warningGroup).getByRole("link", { name: warning.id }));
+
+  expect(scrollIntoView).toHaveBeenCalledOnce();
+});
 test("hotspot rows show counts, requirement groups and a triage label without expansion", () => {
   const modified = structuredClone(context.analysis);
   const sharedPath = "src/very/long/path/to/the/shared/implementation/shared.ts";
@@ -77,7 +95,7 @@ test("hotspot rows show counts, requirement groups and a triage label without ex
     expect(shared.getAllByTestId("or-hotspot-requirement").map((group) => [
       group.getAttribute("data-requirement-id"),
       within(group).getByRole("link", { name: "F1" }).getAttribute("href"),
-    ])).toEqual([["R1", "#finding-F1"], ["R2", "#finding-F1"]]);
+    ])).toEqual([["R1", "#finding-/requirements/0/findings/0"], ["R2", "#finding-/requirements/1/findings/0"]]);
     expect(screen.getByTestId("or-hotspots-caption").textContent).toContain("triage heuristic");
 
     const path = shared.getByText(sharedPath, { selector: "code" });
