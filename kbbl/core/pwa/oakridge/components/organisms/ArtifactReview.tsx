@@ -24,16 +24,13 @@ import { settleEdit } from "../../lib/edit-outcome";
 import { selectArtifactViewer, selectViewerItemPaths } from "../../artifactRegistry";
 import { ReviewItemsChecklist } from "../molecules/ReviewItemsChecklist";
 import type { ObservationItemAddress } from "../../grading-contracts/grading/item-reads";
-import { formatRelative } from "../../../lib/time";
 import { ThreadSidebar } from "../molecules/ThreadSidebar";
 import { ThreadView } from "./ThreadView";
 import type { Thread, Message } from "../../lib/thread-types";
 import { ArtifactJsonRevisionPanel } from "../molecules/ArtifactJsonRevisionPanel";
 import { ArtifactRevisionNavigation } from "../molecules/ArtifactRevisionNavigation";
 import { ArtifactReviewShell } from "../molecules/ArtifactReviewShell";
-import { Chip } from "../../../components/atoms/Chip";
 import { FeedbackMessage } from "../../../components/atoms/FeedbackMessage";
-import { selectStatusTone } from "../../lib/status-tone";
 import { ItemGradeAction } from "./ItemGradeAction";
 import { ShowAutomaticGrades } from "./ShowAutomaticGrades";
 
@@ -167,36 +164,20 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
     patchReviewItem.mutate({ id, req: { status: "waived", resolution: resolution || undefined } });
   }
 
-  const header = <ArtifactReviewHeader artifact={artifact} />;
-
-  const revisionNavigation = revisions.length > 1 ? (
-    <ArtifactRevisionNavigation
-      revisions={revisions}
-      selectedIndex={revIdx}
-      onSelect={setSelectedRevIdx}
-    />
-  ) : undefined;
+  const isLatestRevision = revision !== undefined && revIdx === revisions.length - 1;
+  const navigation = <ArtifactRevisionNavigation revisions={artifact.revisions} selectedIndex={revIdx} onSelect={setSelectedRevIdx} />;
+  const header = <ArtifactReviewHeader artifact={artifact} revision={revision ?? null} is_latest={isLatestRevision} navigation={navigation} />;
 
   const grading = onOpenItem ? {
     renderItemAction: (selection: ObservationItemAddress) => <ItemGradeAction runId={artifact.run_id} selection={selection} onOpenItem={onOpenItem} />,
     renderShowAll: (selections: readonly ObservationItemAddress[]) => <ShowAutomaticGrades selections={selections} />,
   } : undefined;
-  const isLatestRevision = revision !== undefined && revIdx === revisions.length - 1;
   const assessmentInput = revision ? selectAssessmentViewerInput({ artifact, revision }) : null;
   const hasAssessmentViewer = assessmentInput?.has_assessment_operations || (adjudicationGate && isLatestRevision);
   const EffectiveViewer = Viewer ?? (hasAssessmentViewer ? CurrentAssessmentReview : null);
   const receivedContext = revision?.received_context ?? artifact.received_context;
   const artifactContent = revision ? (
         <section className="or-artifact-detail__revision">
-          <div className="or-revision-panel__meta">
-            <span className="or-label">Revision</span>
-            <code className="or-code break-all">{revision.id}</code>
-            <Chip tone={selectStatusTone(revision.status)} testId="or-revision-status">
-              {revision.status}
-            </Chip>
-            <span className="text-sm text-[var(--text-muted)]">{formatRelative(revision.created_at)}</span>
-          </div>
-
           {receivedContext && <ReceivedContextPanel context={receivedContext} />}
           {EffectiveViewer ? (
             <EffectiveViewer
@@ -210,7 +191,7 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
                 as_of: revision.created_at,
                 producing_attempt_inputs: revision.producing_attempt_inputs === undefined ? artifact.producing_attempt_inputs : revision.producing_attempt_inputs }}
               edit={caps?.atom_editable ? {
-                enabled: revIdx === revisions.length - 1,
+                enabled: isLatestRevision,
                 isPending: atomEdit.isPending || bodyEdit.isPending,
                 onEdit: (anchor, previousValue, newValue) => settleEdit(atomEdit.mutateAsync({
                   anchor,
@@ -220,7 +201,7 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
                 })),
                 onSubmitBody: (_previousBody, nextBody) => settleEdit(bodyEdit.mutateAsync(nextBody)),
               } : undefined}
-              gate={revIdx === revisions.length - 1 ? adjudicationGate ?? artifactGate ?? undefined : undefined}
+              gate={isLatestRevision ? adjudicationGate ?? artifactGate ?? undefined : undefined}
               onOpenItem={onOpenItem}
               onOpenTask={onOpenTask}
               itemGrading={grading}
@@ -274,7 +255,6 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
     <ArtifactReviewShell
       descriptor={artifact.review ?? null}
       header={header}
-      revisionNavigation={revisionNavigation}
       artifact={artifactContent}
       structuredArtifact={EffectiveViewer && revision ? <ArtifactJsonRevisionPanel revision={revision} structured itemGrading={grading} selections={selectFindingSelections({ revision_id: revision.id }, selectViewerItemPaths(EffectiveViewer, revision.body))} /> : undefined}
       reviewItems={reviewItemsContent}

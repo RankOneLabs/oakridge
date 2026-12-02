@@ -1,8 +1,8 @@
 import type { ArtifactRevision } from "../../artifact-types";
 import { formatRelative } from "../../../lib/time";
 import { Button } from "../../../components/atoms/Button";
-import { Chip } from "../../../components/atoms/Chip";
-import { selectStatusTone } from "../../lib/status-tone";
+import { Select } from "../../../components/atoms/Select";
+import { selectRevisionLabel, selectRevisionNavigationKind } from "../../lib/review-selection";
 
 interface ArtifactRevisionNavigationProps {
   revisions: readonly ArtifactRevision[];
@@ -10,29 +10,46 @@ interface ArtifactRevisionNavigationProps {
   onSelect: (index: number) => void;
 }
 
-/**
- * The revision tabs of a multi-revision artifact.
- *
- * Presentational: the caller has already resolved which index is showing, so
- * this holds no state and cannot disagree with the panel beside it.
- */
 export function ArtifactRevisionNavigation({
   revisions,
   selectedIndex,
   onSelect,
 }: ArtifactRevisionNavigationProps) {
+  const count = revisions.length;
+  const kind = selectRevisionNavigationKind(count);
+  const selected = selectedIndex ?? count - 1;
+  if (kind === "none") return null;
+
+  if (kind === "dropdown") {
+    return (
+      <span className="or-artifact-detail__rev-nav inline-flex min-w-[8rem] max-w-full">
+        <Select
+          aria-label="Revision"
+          data-testid="or-rev-select"
+          value={String(selected)}
+          onChange={(event) => onSelect(Number(event.target.value))}
+        >
+          {revisions.map((revision, index) => (
+            <option key={revision.id} value={String(index)}>{selectRevisionLabel({ index, count })}</option>
+          ))}
+        </Select>
+      </span>
+    );
+  }
+
   return (
-    <nav className="or-artifact-detail__rev-nav">
+    <nav className="or-artifact-detail__rev-nav flex flex-wrap items-center gap-1" aria-label="Revisions" data-testid="or-rev-tabs">
       {revisions.map((revision, index) => (
         <Button
           key={revision.id}
           size="small"
-          variant={index === selectedIndex ? "primary" : "secondary"}
+          variant={index === selected ? "primary" : "secondary"}
+          aria-pressed={index === selected}
           onClick={() => onSelect(index)}
           data-testid={`or-rev-tab-${index}`}
+          title={formatRelative(revision.created_at)}
         >
-          <Chip tone={selectStatusTone(revision.status)}>{revision.status}</Chip>
-          <span className="text-sm text-[var(--text-muted)]">{formatRelative(revision.created_at)}</span>
+          {selectRevisionLabel({ index, count })}
         </Button>
       ))}
     </nav>
