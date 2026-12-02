@@ -1,6 +1,7 @@
-import { AssessmentControls } from "./CurrentAssessmentReview";
-import { artifactKeyFromComposite, parseCompositeId } from "../../adapters/core";
-import { selectArtifactDecisionCopy, selectArtifactPageGates } from "../../lib/artifact-page-gates";
+import { CurrentAssessmentReview } from "./CurrentAssessmentReview";
+import { ArtifactDecisionSlot } from "./ArtifactDecisionSlot";
+import { selectAssessmentViewerInput } from "../../lib/assessment-review";
+import { selectArtifactPageGates } from "../../lib/artifact-page-gates";
 import { ReceivedContextPanel } from "../molecules/ReceivedContextPanel";
 import { EditableBriefText } from "./EditableBriefText";
 import { ReviewItemResolution } from "./ReviewItemResolution";
@@ -27,7 +28,6 @@ import { formatRelative } from "../../../lib/time";
 import { ThreadSidebar } from "../molecules/ThreadSidebar";
 import { ThreadView } from "./ThreadView";
 import type { Thread, Message } from "../../lib/thread-types";
-import { GateDecisionActions } from "./GateDecisionActions";
 import { ArtifactJsonRevisionPanel } from "../molecules/ArtifactJsonRevisionPanel";
 import { ArtifactRevisionNavigation } from "../molecules/ArtifactRevisionNavigation";
 import { ArtifactReviewShell } from "../molecules/ArtifactReviewShell";
@@ -181,7 +181,9 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
     renderItemAction: (selection: ObservationItemAddress) => <ItemGradeAction runId={artifact.run_id} selection={selection} onOpenItem={onOpenItem} />,
     renderShowAll: (selections: readonly ObservationItemAddress[]) => <ShowAutomaticGrades selections={selections} />,
   } : undefined;
-  const artifactAddress = parseCompositeId(artifact.id, "artifact");
+  const isLatestRevision = revision !== undefined && revIdx === revisions.length - 1;
+  const assessmentInput = revision ? selectAssessmentViewerInput({ artifact, revision }) : null;
+  const EffectiveViewer = Viewer ?? (adjudicationGate && isLatestRevision ? CurrentAssessmentReview : null);
   const receivedContext = revision?.received_context ?? artifact.received_context;
   const artifactContent = revision ? (
         <section className="or-artifact-detail__revision">
@@ -195,8 +197,9 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
           </div>
 
           {receivedContext && <ReceivedContextPanel context={receivedContext} />}
-          {Viewer ? (
-            <Viewer
+          {EffectiveViewer ? (
+            <EffectiveViewer
+              assessment={assessmentInput ?? undefined}
               linkField={artifact.link_field}
               renderEditableText={(props) => <EditableBriefText {...props} />}
               body={revision.body}
@@ -224,16 +227,6 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
           ) : (
             <ArtifactJsonRevisionPanel revision={revision} descriptor={artifact.review} />
           )}
-          {adjudicationGate && revIdx === revisions.length - 1 && <AssessmentControls
-              gate={adjudicationGate}
-              body={revision.body}
-              source={{ run_id: artifact.run_id, revision_id: revision.id, label: artifact.label ?? null, producing_stage: artifact.producing_stage, as_of: revision.created_at }}
-              assessment={artifactAddress.ok ? {
-                unitId: artifactAddress.value.unitId, artifact: artifactKeyFromComposite(artifactAddress.value.name),
-                subject: revision.subject_revision_id ?? null, paths: artifact.proposal_paths ?? [],
-                workers: artifact.projected_workers ?? [],
-              } : undefined}
-          />}
         </section>
       ) : <FeedbackMessage>{revisionId ? `Recorded revision ${revisionId} is unavailable.` : "No revisions."}</FeedbackMessage>;
 
@@ -271,15 +264,10 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
         </section>
       ) : undefined;
 
-  const isLatestRevision = revision !== undefined && revIdx === revisions.length - 1;
-  const decisionCopy = artifactGate && selectArtifactDecisionCopy(artifactGate, adjudicationGate);
-  const gateActions = artifactGate && decisionCopy && isLatestRevision
-    && !(artifactGate.requires_adjudication && artifactGate.resume_actions.length === 0) ? (
-    <section data-assessment-corrections={artifactGate === adjudicationGate || undefined} className="or-artifact-decision-bar" data-testid="or-artifact-gate-actions">
-      <div><strong>{decisionCopy.title}</strong><p>{decisionCopy.description}</p></div>
-      <GateDecisionActions gate={artifactGate} artifactRevisionId={revision.id} />
-    </section>
-  ) : undefined;
+  const gateActions = revision && isLatestRevision && (artifactGate || adjudicationGate)
+    ? <ArtifactDecisionSlot artifactGate={artifactGate} adjudicationGate={adjudicationGate} isLatestRevision={isLatestRevision}
+        revision={revision} artifact={artifact} assessmentInput={assessmentInput} />
+    : undefined;
 
   return (
     <ArtifactReviewShell
@@ -287,7 +275,7 @@ export function ArtifactReview({ artifactId, revisionId, onOpenItem, onOpenTask 
       header={header}
       revisionNavigation={revisionNavigation}
       artifact={artifactContent}
-      structuredArtifact={Viewer && revision ? <ArtifactJsonRevisionPanel revision={revision} structured itemGrading={grading} selections={selectFindingSelections({ revision_id: revision.id }, selectViewerItemPaths(Viewer, revision.body))} /> : undefined}
+      structuredArtifact={EffectiveViewer && revision ? <ArtifactJsonRevisionPanel revision={revision} structured itemGrading={grading} selections={selectFindingSelections({ revision_id: revision.id }, selectViewerItemPaths(EffectiveViewer, revision.body))} /> : undefined}
       reviewItems={reviewItemsContent}
       threads={threadsContent}
       gateActions={gateActions}

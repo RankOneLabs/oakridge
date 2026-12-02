@@ -1,7 +1,7 @@
 // Artifacts, review gates, cohort merges and the review inbox on the operator surface.
 
 import type { RepositoryKey, RunState, WorktreeMetadata } from "./run-types";
-import type { OperatorDecisionDefinition } from "./operator-contracts/projections/unit-view";
+import type { OperatorDecisionDefinition, OperatorRevisionDecision } from "./operator-contracts/projections/unit-view";
 export interface ArtifactRevision {
   context?: import("./lib/current-context").CurrentArtifactContext;
   received_context?: import("./lib/received-context").ReceivedContext | null;
@@ -71,6 +71,8 @@ export interface ArtifactSource {
 }
 
 export interface ArtifactDetail {
+  has_assessment_operations?: boolean;
+  assessment_decisions?: readonly OperatorRevisionDecision[];
   link_field?: string | null;
   proposal_paths?: readonly (readonly import("./operator-contracts/core-client/core-types").OperatorPathSegment[])[];
   projected_workers?: readonly import("./operator-contracts/projections/unit-view").OperatorProjectedWorker[];

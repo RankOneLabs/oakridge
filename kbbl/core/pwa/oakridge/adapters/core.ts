@@ -1,3 +1,4 @@
+import { selectAssessmentDecisionHistory } from "../lib/assessment-feedback";
 import { BLOCKER_ARTIFACT, PROVIDER_ERROR_CODES } from "../operator-contracts/constants";
 import { artifactType } from "./artifact-descriptors";
 export { artifactType } from "./artifact-descriptors";
@@ -85,6 +86,10 @@ export const revisionToArtifact = (artifact: OperatorArtifactDetail, unit: Opera
     capabilities: { ...descriptor.capabilities, reviewable: artifact.is_reviewable, atom_editable: artifact.is_editable },
     anchor_schema: descriptor.anchor_schema,
     run_id: artifact.run_id, link_field: unit.artifacts.find((entry) => entry.artifact_key === artifact.artifact_key)?.link_field ?? null, producing_attempt_inputs: artifact.producing_attempt_inputs,
+    has_assessment_operations: artifact.has_assessment_operations,
+    assessment_decisions: artifact.has_assessment_operations ? selectAssessmentDecisionHistory({
+      recorded_decisions: unit.recorded_decisions, revision_ids: new Set(artifact.revisions.map((revision) => revision.id)),
+    }) : [],
     projected_workers: unit.workers, producing_stage: unit.stage ?? "", label: unit.collection_key ?? unit.unit_key, revisions });
 };
 

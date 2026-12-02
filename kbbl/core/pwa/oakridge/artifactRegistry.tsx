@@ -15,14 +15,22 @@ import { BuildResultReview } from "./components/organisms/BuildResultReview";
 import { CurrentAssessmentReview } from "./components/organisms/CurrentAssessmentReview";
 import { PrSummaryViewer } from "./components/molecules/PrSummaryViewer";
 
+import type { OperatorPathSegment } from "./operator-contracts/core-client/core-types";
+import type { OperatorProjectedWorker, OperatorRevisionDecision } from "./operator-contracts/projections/unit-view";
+
+export interface AssessmentViewerInput {
+  readonly unitId: string;
+  readonly artifact: string;
+  readonly subject: string | null;
+  readonly paths: readonly (readonly OperatorPathSegment[])[];
+  readonly workers: readonly OperatorProjectedWorker[];
+  readonly has_assessment_operations: boolean;
+  /** Decisions that target or approve this assessment's revisions, oldest first, from the artifact adapter. */
+  readonly decisions: readonly OperatorRevisionDecision[];
+}
+
 export interface ViewerProps {
-  assessment?: {
-    readonly unitId: string;
-    readonly artifact: string;
-    readonly subject: string | null;
-    readonly paths: readonly (readonly import("./operator-contracts/core-client/core-types").OperatorPathSegment[])[];
-    readonly workers: readonly import("./operator-contracts/projections/unit-view").OperatorProjectedWorker[];
-  };
+  assessment?: AssessmentViewerInput;
   context?: import("./lib/current-context").CurrentArtifactContext;
   renderEditableText?: (props: { anchor: string; value: string; edit: NonNullable<ViewerProps["edit"]>; isMultiline: boolean }) => ReactNode;
   body: unknown;

@@ -1,3 +1,4 @@
+import { assessmentApproval, recordedDecision, unrelatedDecision } from "../__fixtures__/assessment-review";
 import { describe, expect, it } from "vitest";
 import sample from "../__fixtures__/v2-adapter-sample.json";
 import cohortMerge from "../__fixtures__/v2-cohort-merge.json";
@@ -162,6 +163,19 @@ describe("v2 development adapters", () => {
   it("maps revisions and dispatches the analysis, spec, and implementation viewers", () => {
     const artifact = revisionToArtifact(sample.artifact as unknown as OperatorArtifactDetail, cohort);
     expect(artifact.ok && artifact.value.component_id).toBe("build_result");
+  });
+  it.each([true, false])("projects assessment decisions only for assessment operations (%s)", (has_assessment_operations) => {
+    const sampleArtifact = sample.artifact as unknown as OperatorArtifactDetail;
+    const revision = sampleArtifact.revisions[0];
+    if (!revision) throw new Error("Expected a captured artifact revision");
+    const artifact = {
+      ...sampleArtifact, artifact_key: "assessment", view: "assessment", has_assessment_operations,
+      revisions: ["assessment:1", "assessment:2"].map((id) => ({ ...revision, id, artifact_key: "assessment" })),
+    };
+    const targeted = recordedDecision();
+    const unit = withUnitFields(cohort, { recorded_decisions: [targeted, assessmentApproval, unrelatedDecision] });
+    const result = revisionToArtifact(artifact, unit);
+    expect(result.ok && result.value.assessment_decisions).toEqual(has_assessment_operations ? [targeted, assessmentApproval] : []);
   });
   it("retains the cohort label so assessment revisions can find their brief", () => {
     const artifact = revisionToArtifact(sample.artifact as unknown as OperatorArtifactDetail, cohort);
