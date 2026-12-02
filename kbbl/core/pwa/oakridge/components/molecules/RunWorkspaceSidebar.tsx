@@ -2,8 +2,8 @@ import { paneSelectionClass, paneSelectionName, selectPaneSlots } from "../../li
 import { useState, type ComponentProps } from "react";
 import { Button } from "../../../components/atoms/Button";
 import type { ArtifactId } from "../../../lib/ids";
-import type { RunSidebarView, SidebarArtifactRow } from "../../lib/run-sidebar";
-import { selectFilteredRunArtifacts, type RunArtifactFilter } from "../../lib/artifact-filter";
+import type { RunSidebarView, SidebarArtifactsRead } from "../../lib/run-sidebar";
+import type { RunArtifactFilter } from "../../lib/artifact-filter";
 import {
   GRADING_PANE,
   LIST_PANE,
@@ -25,7 +25,7 @@ interface RunWorkspaceSidebarProps {
   isOpen: boolean;
   workspace: RunWorkspaceState;
   sidebar: RunSidebarView;
-  artifacts: readonly SidebarArtifactRow[];
+  artifacts: SidebarArtifactsRead;
   onOpenPane: (pane: RunWorkspacePane, slot: RunWorkspaceSlot) => void;
   onCollapse: () => void;
 }
@@ -65,7 +65,6 @@ export function RunWorkspaceSidebar({
 }: RunWorkspaceSidebarProps) {
   const [artifactFilter, setArtifactFilter] = useState<RunArtifactFilter>("all");
 
-  const visibleArtifacts = selectFilteredRunArtifacts(artifacts, artifactFilter);
   const openArtifact = (artifactId: ArtifactId, slot: RunWorkspaceSlot) =>
     onOpenPane({ kind: "artifact", artifact_id: artifactId }, slot);
 
@@ -119,7 +118,7 @@ export function RunWorkspaceSidebar({
         slotsOf={(id) => selectPaneSlots(workspace, (pane) => pane.kind === "session" && pane.session_id === id)}
         renderRow={renderRow}
       />
-      <RunSidebarArtifacts rows={visibleArtifacts} allRows={artifacts} totalCount={artifacts.length} filter={artifactFilter}
+      <RunSidebarArtifacts artifacts={artifacts} filter={artifactFilter}
         onFilterChange={setArtifactFilter}
         slotsOf={(id) => selectPaneSlots(workspace, (pane) => pane.kind === "artifact" && pane.artifact_id === id)} onOpen={openArtifact} />
     </aside>

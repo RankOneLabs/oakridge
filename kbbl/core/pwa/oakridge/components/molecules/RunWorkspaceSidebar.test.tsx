@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RunWorkspaceSidebar } from "./RunWorkspaceSidebar";
 import { RunSidebarSessionRow } from "../organisms/RunSidebarSessionRow";
-import { selectRunSidebar, type SidebarArtifactRow } from "../../lib/run-sidebar";
+import { selectRunSidebar, selectSidebarArtifactsRead, type SidebarArtifactsRead, type SidebarArtifactRow } from "../../lib/run-sidebar";
 import { OVERVIEW_PANE, type RunWorkspaceState } from "../../lib/run-workspace";
 import { cohortUnits, HANDOFF_EXAMPLES as examples, handoffUnit } from "../../__fixtures__/read-models";
 import { snapshotOf } from "../../__tests__/run-pane-fixtures";
@@ -20,10 +20,10 @@ interface SidebarOptions {
   units: readonly OperatorUnitView[];
   archived?: string[];
   workspace?: RunWorkspaceState;
-  artifacts?: SidebarArtifactRow[];
+  artifacts?: SidebarArtifactsRead;
 }
 
-function renderSidebar({ units, archived = [], workspace = { primary: OVERVIEW_PANE, secondary: null }, artifacts = [] }: SidebarOptions) {
+function renderSidebar({ units, archived = [], workspace = { primary: OVERVIEW_PANE, secondary: null }, artifacts = { kind: "loaded", rows: [] } }: SidebarOptions) {
   const sidebar = selectRunSidebar({
     units: { kind: "loaded", units }, gates: { kind: "loaded", gates: [] },
     archivedSessionIds: new Set(archived), purgedSessionIds: new Set(),
@@ -41,10 +41,40 @@ function renderSidebar({ units, archived = [], workspace = { primary: OVERVIEW_P
 it("marks primary session and secondary artifact rows by slot", () => {
   const artifact: SidebarArtifactRow = { artifact_id: "A" as ArtifactId, type_id: "test", artifact_kind: "record",
     stage_name: "build", revision_number: 1, label: "unit", review_state: "draft" };
-  renderSidebar({ units: [examples.working], artifacts: [artifact],
+  renderSidebar({ units: [examples.working], artifacts: { kind: "loaded", rows: [artifact] },
     workspace: { primary: { kind: "session", session_id: "sid-builder-1" as Sid }, secondary: { kind: "artifact", artifact_id: artifact.artifact_id } } });
   expect(screen.getByTestId("or-sidebar-session").getAttribute("data-pane-selection")).toBe("primary");
   expect(screen.getByTestId("or-sidebar-artifact").getAttribute("data-pane-selection")).toBe("secondary");
+});
+
+it("names second-pane buttons for distinct artifacts in the same unit and revision", () => {
+  const result: SidebarArtifactRow = {
+    artifact_id: "result" as ArtifactId, type_id: "build.build_result", artifact_kind: "record",
+    stage_name: "build", revision_number: 1, label: "c1", review_state: "draft",
+  };
+  const report = { ...result, artifact_id: "report" as ArtifactId, type_id: "build.report" };
+  renderSidebar({ units: [], artifacts: { kind: "loaded", rows: [result, report] } });
+
+  expect(screen.getByRole("button", { name: "Open build result for build c1 v1 in the second pane" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open report for build c1 v1 in the second pane" })).toBeTruthy();
+});
+
+it.each([
+  ["pending", "Loading artifacts…"],
+  ["unavailable", "Artifact list unavailable"],
+] as const)("shows feedback for an artifact list whose units read is %s", (kind, message) => {
+  renderSidebar({ units: [], artifacts: selectSidebarArtifactsRead({ kind }) });
+
+  const section = within(screen.getByTestId("or-sidebar-artifacts"));
+  expect(section.getByRole("status").textContent).toBe(message);
+  expect(section.queryByTestId("or-sidebar-artifacts-empty")).toBeNull();
+});
+
+it("shows the artifact empty state after a successful read with no artifacts", () => {
+  const units = [examples.working];
+  renderSidebar({ units, artifacts: selectSidebarArtifactsRead({ kind: "loaded", units }) });
+
+  expect(screen.getByTestId("or-sidebar-artifacts-empty").textContent).toBe("No artifacts released yet.");
 });
 
 it("shows dispatched feedback in the group and builder row but the assessor has succeeded", () => {

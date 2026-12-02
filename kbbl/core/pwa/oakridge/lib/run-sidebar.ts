@@ -171,6 +171,15 @@ export interface SidebarArtifactRow {
   review_state: SidebarReviewState;
 }
 
+export type SidebarArtifactsRead =
+  | { kind: "loaded"; rows: readonly SidebarArtifactRow[] }
+  | Exclude<RunUnitsRead, { kind: "loaded" }>;
+
+export function selectSidebarArtifactsRead(units: RunUnitsRead): SidebarArtifactsRead {
+  if (units.kind !== "loaded") return units;
+  return { kind: "loaded", rows: selectSidebarArtifactRows(units.units) };
+}
+
 export function selectSidebarArtifactRows(units: readonly OperatorUnitView[]): readonly SidebarArtifactRow[] {
   return selectStagedUnits(units).flatMap((unit) => unit.artifacts.flatMap((artifact): SidebarArtifactRow[] => {
     const revision = artifact.latest_revision;

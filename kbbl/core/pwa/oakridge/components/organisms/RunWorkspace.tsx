@@ -13,7 +13,7 @@ import { useRunGates } from "../../hooks/useRunGates";
 import { useRunSessions } from "../../hooks/useRunSessions";
 import { useRunUnits } from "../../hooks/useRunUnits";
 import { useRunHideEndedControl } from "../../hooks/useRunHideEndedControl";
-import { selectRunSidebar, selectRunUnitsRead, selectSidebarArtifactRows } from "../../lib/run-sidebar";
+import { selectRunSidebar, selectRunUnitsRead, selectSidebarArtifactsRead } from "../../lib/run-sidebar";
 import { useRunWorkspaceState } from "../../hooks/useRunWorkspaceState";
 import { selectRunAccentClass } from "../../lib/run-accent";
 import { selectPurgedRunSessionIds, selectRunSessionsRead, selectRunSessionStage } from "../../lib/run-sessions";
@@ -136,7 +136,7 @@ export function RunWorkspace({ runId, routePane, onBack }: RunWorkspaceProps) {
     purgedSessionIds,
     archivedSessionIds: selectArchivedSessionIds(inventorySessions),
   });
-  const sidebarArtifacts = selectSidebarArtifactRows(units.kind === "loaded" ? units.units : []);
+  const sidebarArtifacts = selectSidebarArtifactsRead(units);
   const activity: RunActivityRead = activityQuery.data !== undefined
     ? { kind: "loaded", items: selectRunActivity(activityQuery.data.events, runId), dispositions: activityQuery.data.dispositions }
     : activityQuery.isError && !activityQuery.isPending
