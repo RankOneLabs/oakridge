@@ -17,7 +17,6 @@ export function ArtifactRevisionNavigation({
 }: ArtifactRevisionNavigationProps) {
   const count = revisions.length;
   const kind = selectRevisionNavigationKind(count);
-  const selected = selectedIndex ?? count - 1;
   if (kind === "none") return null;
 
   if (kind === "dropdown") {
@@ -26,9 +25,10 @@ export function ArtifactRevisionNavigation({
         <Select
           aria-label="Revision"
           data-testid="or-rev-select"
-          value={String(selected)}
+          value={selectedIndex === null ? "" : String(selectedIndex)}
           onChange={(event) => onSelect(Number(event.target.value))}
         >
+          {selectedIndex === null && <option value="" disabled>Select a revision</option>}
           {revisions.map((revision, index) => (
             <option key={revision.id} value={String(index)}>{selectRevisionLabel({ index, count })}</option>
           ))}
@@ -43,8 +43,8 @@ export function ArtifactRevisionNavigation({
         <Button
           key={revision.id}
           size="small"
-          variant={index === selected ? "primary" : "secondary"}
-          aria-pressed={index === selected}
+          variant={index === selectedIndex ? "primary" : "secondary"}
+          aria-pressed={index === selectedIndex}
           onClick={() => onSelect(index)}
           data-testid={`or-rev-tab-${index}`}
           title={formatRelative(revision.created_at)}

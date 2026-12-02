@@ -227,6 +227,30 @@ describe("artifact header", () => {
     expect(screen.getByTestId("or-revision-body").textContent).toContain("Revision 1 body");
     expect(screen.getByTestId("or-revision-historical")).toBeTruthy();
   });
+
+  it("leaves revision tabs unpressed when the pinned revision is unavailable", () => {
+    wrap(<ArtifactReview artifactId="art-1" revisionId="absent" />, withRevisions(2));
+    const tabs = within(screen.getByRole("navigation", { name: "Revisions" }));
+    expect(tabs.getAllByRole("button", { pressed: false })).toHaveLength(2);
+    expect(screen.getByText("Recorded revision absent is unavailable.")).toBeTruthy();
+
+    fireEvent.click(tabs.getByRole("button", { name: "v2 (latest)" }));
+    expect(tabs.getByRole("button", { pressed: true }).textContent).toBe("v2 (latest)");
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Revision 2 body");
+  });
+
+  it("lets users select the latest revision directly when the pinned revision is unavailable", () => {
+    wrap(<ArtifactReview artifactId="art-1" revisionId="absent" />, withRevisions(5));
+    const select = screen.getByTestId<HTMLSelectElement>("or-rev-select");
+    const placeholder = within(select).getByRole<HTMLOptionElement>("option", { name: "Select a revision", selected: true });
+    expect(placeholder.disabled).toBe(true);
+    expect(screen.getByText("Recorded revision absent is unavailable.")).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: "4" } });
+    expect(within(select).getByRole("option", { name: "v5 (latest)", selected: true })).toBeTruthy();
+    expect(screen.getByTestId("or-revision-body").textContent).toContain("Revision 5 body");
+    expect(screen.queryByText("Recorded revision absent is unavailable.")).toBeNull();
+  });
 });
 
 describe("artifact presentation", () => {
