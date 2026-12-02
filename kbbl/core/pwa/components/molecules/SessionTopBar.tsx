@@ -4,7 +4,7 @@ import type { Ref } from "react";
 
 import type { SessionSnapshot, Status } from "../../types";
 import type { UsageState } from "../../lib/session-items";
-import { selectUsageLabel } from "../../lib/session-panel";
+import { selectCostLabel, selectUsageLabel } from "../../lib/session-panel";
 import type { SessionSurfaceChrome } from "../../lib/session-surface";
 import { prettyEffortLabel, prettyModelLabel } from "../../lib/format";
 import { selectSessionHeaderSegments, sessionLabelTitle, workdirBasename } from "../../lib/session";
@@ -40,7 +40,8 @@ export function SessionTopBar({
   // stream status on a closed session's view is misleading.
   const shownStatus = isOpen ? streamStatus : inboxStatus;
   const segments = selectSessionHeaderSegments({ snapshot, chrome });
-  const usageText = selectUsageLabel(usage);
+  const contextText = selectUsageLabel(usage);
+  const costText = selectCostLabel(usage);
 
   return (
     <header className="top-bar" ref={ref} data-chrome={chrome.kind}>
@@ -56,16 +57,14 @@ export function SessionTopBar({
         </Button>
       )}
       <ConnectionIndicator status={shownStatus} />
-      {usageText !== null && (
-        <span
-          className="event-count"
-          title={
-            usage?.cost
-              ? `context used · cost ${usage.cost.amount} ${usage.cost.currency}`
-              : "context used"
-          }
-        >
-          {usageText}
+      {contextText !== null && (
+        <span className="event-count" data-testid="session-context-usage" title="context used">
+          <span>context </span>{contextText}
+        </span>
+      )}
+      {costText !== null && (
+        <span className="event-count" data-testid="session-cost" title="session cost">
+          <span>cost </span>{costText}
         </span>
       )}
       <span

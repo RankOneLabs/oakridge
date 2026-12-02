@@ -7,7 +7,6 @@ import {
 import { applyIncrementalFrames } from "../../lib/session-frames";
 import { getSessionTranscriptStore, releaseSessionTranscriptStore } from "../../state/session-transcript-store";
 import type { TurnKey, UiOpenTurn } from "../../types";
-import { SessionTopBar } from "../molecules/SessionTopBar";
 import { AgentStatusPanel } from "./AgentStatusPanel";
 import { permissionCardAnchorId } from "./PermissionCard";
 
@@ -47,7 +46,7 @@ afterEach(() => {
   mutateAsync.mockClear();
 });
 
-it("renders authoritative row values with truncation and matches the top bar context label", () => {
+it("renders authoritative row values with truncation and no context row", () => {
   const usage = { used: 1200, size: 100_000, cost: null };
   store().setState({
     history: { kind: "transcript", expired: false, summary: null, unavailable_reason: null },
@@ -78,14 +77,8 @@ it("renders authoritative row values with truncation and matches the top bar con
   expect(Array.from(queue?.querySelectorAll("[title]") ?? [], (row) => row.textContent))
     .toEqual(["Earlier prompt", "Later prompt"]);
 
-  render(
-    <SessionTopBar
-      sid={sid} snapshot={null} chrome={{ kind: "pane", stage: null }}
-      streamStatus="connected" inboxStatus="connected" usage={usage}
-    />,
-  );
-  expect(panel.getByText("1k tokens/100k tokens").textContent)
-    .toBe(screen.getByTitle("context used").textContent);
+  expect(panel.queryByText("context")).toBeNull();
+  expect(panel.queryByText("1k tokens/100k tokens")).toBeNull();
 });
 
 it("keeps execution visible when all optional rows are absent", () => {
